@@ -14,7 +14,7 @@
  * 에이전트 하나가 글 하나만 읽으므로, 같은 쌍의 두 문장을 비교할 수 없다. 정답(key.json)은 에이전트에게 주지 않는다.
  *   - 탐지: 고치기 전 문장에 expect 열의 규칙 발견이 있다
  *   - 지적: 고치기 전 문장에 규칙과 상관없이 발견이 있다
- *   - 고친 뒤 발견: 고친 뒤 문장의 발견. 전문가가 고친 문장이라 대개 오탐이다
+ *   - 고친 뒤 발견: 고친 뒤 문장의 발견. 편집자가 그대로 둔 다른 문제도 있을 수 있다
  * 글 전체를 보는 규칙(K4·K9·1.3·1.11·6.5·6.6)은 세지 않는다. 문단마다 다른 문서의 문장이기 때문이다.
  *
  * 모델 결과는 실행마다 달라서, 기준과 달라도 실패로 끝내지 않는다. 회귀 판정은 pairs.mjs가 한다.
@@ -30,6 +30,9 @@ const PAIRS = path.join(HERE, 'pairs', 'style.tsv');
 const SCRIPT_RESULTS = path.join(HERE, 'pairs', 'results.json');
 const RESULTS = path.join(HERE, 'pairs', 'judge-results.json');
 const FILES = ['t1.md', 't2.md'];
+// 같은 52쌍 중 문장 하나로 호응·낱말 결합·어순을 검토할 수 있는 쌍. 기존 26쌍과 겹치지 않는다.
+const READING_EXPECT = { s001: 'K13', s003: 'K14', s005: 'K13', s038: 'K13' };
+const READING_CODES = new Set(Object.values(READING_EXPECT));
 /** 글 전체를 보는 규칙. 서로 다른 문서의 문장을 모은 글이라 세지 않는다 */
 const WHOLE = new Set(['K4', 'K9', 'STE 1.3', 'STE 1.11', 'STE 6.5', 'STE 6.6']);
 
@@ -118,7 +121,7 @@ function prepare() {
   fs.mkdirSync(path.join(dir, 'reports'));
   // 문단 하나가 문장 하나다. i번째 문단은 2i+1번째 줄에 있다
   docs.forEach((d, k) => fs.writeFileSync(path.join(dir, 'input', FILES[k]), d.map((x) => x.text).join('\n\n') + '\n'));
-  const key = { seed, runs, files: Object.fromEntries(FILES.map((f, k) => [f, docs[k].map(({ id, side }) => ({ id, side }))])) };
+  const key = { seed, runs, readingExpect: READING_EXPECT, files: Object.fromEntries(FILES.map((f, k) => [f, docs[k].map(({ id, side }) => ({ id, side }))])) };
   fs.writeFileSync(path.join(dir, 'key.json'), JSON.stringify(key, null, 1) + '\n');
   // 에이전트가 이 명령을 돌릴 때도 같은 데이터 폴더의 Kiwi를 사용하게 한다
   const env = process.env.PROSE_CHECK_HOME ? `PROSE_CHECK_HOME=${sh(process.env.PROSE_CHECK_HOME)} ` : '';
@@ -143,15 +146,44 @@ const uniq = (list) => [...new Set(list)];
  */
 function parseReport(text) {
   const out = [];
+  let previous;
   for (const line of text.split('\n')) {
     const m = /^[\s>*`|-]*(?:\d+\.\s+)?[`*]*(?:\S*\/)?(t\d\.md):(\d+)/.exec(line);
-    if (!m) continue;
+    if (!m) {
+      const rewrite = /^\s*→\s*(.+)/.exec(line);
+      if (rewrite && previous) previous.text += `\n        → ${rewrite[1]}`;
+      previous = undefined;
+      continue;
+    }
     const rest = line.slice(m[0].length);
     const brackets = [...rest.matchAll(/\[([^\]]+)\]/g)].map((b) => b[1]).join(' ');
     const codes = uniq([...(brackets || rest).matchAll(/K\d{1,2}\b|\d+\.\d+/g)].map(([c]) => (c.startsWith('K') ? c : `STE ${c}`)));
-    out.push({ file: m[1], line: Number(m[2]), codes, text: rest.replace(/^[`\s:-]+/, '').trim() });
+    previous = { file: m[1], line: Number(m[2]), codes, text: rest.replace(/^[`\s:-]+/, '').trim() };
+    out.push(previous);
   }
   return out;
+}
+
+// 교정 전후에 해당 태그가 나온 쌍을 센다. 이 값만으로 고쳐 쓴 문장의 품질을 판단할 수는 없다.
+function scoreReading(runs, expect, baseline) {
+  const targets = Object.entries(expect);
+  const count = (group, side) => runs.map((found) =>
+    group.filter(([id, tag]) => found.get(id)[side].some((finding) => finding.codes.includes(tag))).length);
+  const before = count(targets, 'before');
+  const after = count(targets, 'after');
+  console.log(`\n한국어 호응·낱말 결합·어순 (모델 검토, ${targets.length}쌍)`);
+  console.log('  규칙 | 쌍 | 교정 전 해당 태그(실행별) | 교정 뒤 해당 태그(실행별)');
+  for (const tag of uniq(Object.values(expect))) {
+    const group = targets.filter(([, code]) => code === tag);
+    console.log(`  ${tag} | ${group.length} | ${count(group, 'before').join(' · ')} | ${count(group, 'after').join(' · ')}`);
+  }
+  console.log(`  전체 | ${targets.length} | ${before.join(' · ')} | ${after.join(' · ')}`);
+  if (baseline && targets.length === Object.keys(baseline.expect).length && targets.every(([id, tag]) => baseline.expect[id] === tag)) {
+    console.log(`  같은 쌍·태그의 기준과 비교: 교정 전 ${baseline.before.join(' · ')} → ${before.join(' · ')} · 교정 뒤 ${baseline.after.join(' · ')} → ${after.join(' · ')}`);
+  } else {
+    console.log('  이 쌍과 태그로 측정한 기준이 없다.');
+  }
+  return { expect, before, after };
 }
 
 function score(dir) {
@@ -194,26 +226,28 @@ function score(dir) {
   if (misplaced.length) console.log(`! 다른 글의 위치라서 세지 않은 발견 ${misplaced.length}건: ${misplaced.join(', ')}`);
 
   const has = (list, codes) => list.some((x) => x.codes.some((c) => codes.includes(c)));
+  // 예전 보고서와 같은 기준으로 지적 수를 센다. 새 태그와 기존 태그가 함께 달리면 한 건이다.
+  const legacyFinding = (finding) => finding.codes.some((c) => !READING_CODES.has(c));
   const per = runs.map((found) => ({
     detected: scoped.filter((p) => has(found.get(p.id).before, p.expect)).length,
-    flagged: scoped.filter((p) => found.get(p.id).before.length).length,
-    after: pairs.reduce((n, p) => n + found.get(p.id).after.length, 0),
+    flagged: scoped.filter((p) => found.get(p.id).before.some(legacyFinding)).length,
+    after: pairs.reduce((n, p) => n + found.get(p.id).after.filter(legacyFinding).length, 0),
   }));
   const mean = (k) => per.reduce((n, x) => n + x[k], 0) / per.length;
   const fmt = (k) => `${per.map((x) => x[k]).join(' · ')} → 평균 ${mean(k).toFixed(1)}`;
   const half = key.runs / 2;
   // 쌍마다 몇 번의 실행에서 찾았는가
-  const hitRuns = (p) => runs.filter((found) => has(found.get(p.id).before, p.expect)).length;
+  const hitRuns = (p, expect = p.expect) => runs.filter((found) => has(found.get(p.id).before, expect)).length;
   const script = fs.existsSync(SCRIPT_RESULTS) ? JSON.parse(fs.readFileSync(SCRIPT_RESULTS, 'utf8')) : null;
   const scriptPairs = (script?.morph ?? script?.regex)?.pairs ?? {};
   const scriptHit = (p) => Boolean(scriptPairs[p.id]?.hit);
 
   const model = opt('model', '알 수 없음');
   console.log(`보고서 ${key.runs * FILES.length}개 (실행 ${key.runs}번 × 글 ${FILES.length}개) · 모델 ${model} · seed ${key.seed}`);
-  console.log(`쌍 ${pairs.length}개 (다루는 범주 ${scoped.length})`);
+  console.log(`기존 규칙 측정 (전체 ${pairs.length}쌍, 탐지·지적 대상 ${scoped.length}쌍)`);
   console.log(`  탐지 (기대한 규칙, /${scoped.length}): ${fmt('detected')}`);
-  console.log(`  지적 (규칙과 상관없이, /${scoped.length}): ${fmt('flagged')}`);
-  console.log(`  고친 뒤 발견 (/${pairs.length}쌍): ${fmt('after')}`);
+  console.log(`  지적 (기존 규칙 중 하나 이상, /${scoped.length}): ${fmt('flagged')}`);
+  console.log(`  고친 뒤 발견 (${pairs.length}쌍에서 나온 건수): ${fmt('after')}`);
   console.log(`  스크립트만 (pairs.mjs 기준): ${scoped.filter(scriptHit).length}/${scoped.length}`);
 
   const missed = scoped.filter((p) => !scriptHit(p));
@@ -230,15 +264,20 @@ function score(dir) {
     console.log(`  ${e} | ${mine.length} | ${bySkill} | ${byModel.toFixed(1)}`);
   }
   const afterCodes = {};
-  for (const found of runs) for (const p of pairs) for (const x of found.get(p.id).after) for (const c of x.codes) afterCodes[c] = (afterCodes[c] ?? 0) + 1;
+  for (const found of runs) for (const p of pairs) for (const x of found.get(p.id).after) for (const c of x.codes) {
+    if (!READING_CODES.has(c)) afterCodes[c] = (afterCodes[c] ?? 0) + 1;
+  }
   if (Object.keys(afterCodes).length) {
     console.log(`  고친 뒤 발견의 규칙 (실행 ${key.runs}번 합계): ${Object.entries(afterCodes).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(' · ')}`);
   }
 
   if (SHOW) {
     for (const p of pairs) {
-      const mark = !p.expect.length ? '·' : `${hitRuns(p)}/${key.runs}`;
-      console.log(`\n  ${mark} ${p.id} [${p.kind}] 기대 ${p.expect.join('|') || '-'} · 스크립트 ${scriptHit(p) ? '탐지' : '-'}`);
+      const readingTag = key.readingExpect?.[p.id];
+      const expect = readingTag ? [readingTag] : p.expect;
+      const mark = expect.length ? `${hitRuns(p, expect)}/${key.runs}` : '·';
+      const label = readingTag ? `모델 검토 기대 ${readingTag}` : `기대 ${p.expect.join('|') || '-'} · 스크립트 ${scriptHit(p) ? '탐지' : '-'}`;
+      console.log(`\n  ${mark} ${p.id} [${p.kind}] ${label}`);
       console.log(`    전: ${p.before}`);
       runs.forEach((found, r) => found.get(p.id).before.forEach((x) => console.log(`      r${r + 1} ${x.text}`)));
       console.log(`    후: ${p.after}`);
@@ -257,7 +296,7 @@ function score(dir) {
     after: per.map((x) => x.after),
     pairs: Object.fromEntries(pairs.map((p) => [p.id, {
       hit: hitRuns(p),
-      after: runs.flatMap((found) => found.get(p.id).after.flatMap((x) => x.codes)).sort(),
+      after: runs.flatMap((found) => found.get(p.id).after.flatMap((x) => x.codes.filter((c) => !READING_CODES.has(c)))).sort(),
     }])),
   };
   const saved = fs.existsSync(RESULTS) ? JSON.parse(fs.readFileSync(RESULTS, 'utf8')) : null;
@@ -274,7 +313,17 @@ function score(dir) {
   } else if (!SAVE) {
     console.log('\n기준 없음. 결과를 읽고 맞으면 --save로 저장한다');
   }
+  if (key.readingExpect) {
+    now.reading = scoreReading(runs, key.readingExpect, saved?.reading);
+  } else {
+    console.log('\n이 실행은 한국어 호응·낱말 결합·어순 평가를 추가하기 전에 준비했다. 기존 규칙만 채점했다.');
+  }
   if (SAVE) {
+    if (saved?.reading && !now.reading) {
+      console.error('기존 규칙만 채점한 실행으로 한국어 검토 결과가 있는 기준을 덮어쓸 수 없다.');
+      process.exitCode = 2;
+      return;
+    }
     fs.writeFileSync(RESULTS, JSON.stringify(now, null, 1) + '\n');
     console.log(`\n기준을 저장했다: ${path.relative(process.cwd(), RESULTS)}`);
   }

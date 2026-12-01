@@ -14,9 +14,11 @@ writing 플러그인의 `prose-check` 스킬을 관리하는 도구와 데이터
 | `baseline.mjs` · `baseline.tsv` | 사람 글 기준 빈도를 만든다. `baseline.tsv`는 핵심 표다 |
 | `precision.mjs` | `check.mjs --tsv`로 만든 판정 표에서 규칙별 정밀도를 계산한다 |
 | `pairs.mjs` · `pairs/` | 검증 루프. 국립국어원이 고친 문장 쌍으로 탐지율과 고친 뒤 후보를 측정하고, 저장한 기준(`pairs/results.json`)과 비교한다 |
-| `judge.mjs` | 모델 판정 측정. 같은 교정 쌍을 모델이 스킬 절차대로 검토하게 하고, 보고서를 채점한다. 모델은 저장소 스킬 `.claude/skills/prose-check-eval`이 하위 에이전트로 돌린다. 기준은 `pairs/judge-results.json`이다 |
+| `judge.mjs` · `judge.test.mjs` | 모델이 쓴 검토 보고서를 채점한다. `prose-check-eval` 스킬이 하위 에이전트에게 검토를 맡긴다. 저장된 기준은 `pairs/judge-results.json`이다 |
 | `vocab.mjs` | 국립국어원 기초 어휘 등급 목록이 어려운 낱말을 가리는지 측정한다. 측정 도구이고, 검사 규칙에는 넣지 않았다 |
 | `calibrate.mjs` · `calibration.tsv` | 12·15어절 기준을 다시 측정한다 |
+
+한국어 초안을 직접 작성하거나 고친 결과는 [문단 편집 과제](paragraphs/inputs.md)와 [비교 방법](paragraphs/review.md)으로 확인한다. 국립국어원 교정 쌍 평가에서는 문장을 따로 제시하므로 소제목의 쓰임이나 문장 사이의 지시 관계는 이 과제에서 살핀다.
 
 ## 돌리는 때
 
@@ -24,7 +26,8 @@ writing 플러그인의 `prose-check` 스킬을 관리하는 도구와 데이터
 |---|---|
 | 규칙을 고친 뒤 | `node scripts/prose-check/test.mjs` · `node --test scripts/prose-check/check.test.mjs` · `node scripts/prose-check/pairs.mjs --human` |
 | 탐지율이 나아지고 정밀도를 확인한 뒤 | `node scripts/prose-check/pairs.mjs --save --human` |
-| SKILL.md나 references를 고친 뒤, 또는 스킬을 사용하는 모델이 바뀐 뒤 | Claude Code에서 `prose-check-eval` 스킬을 실행한다 |
+| SKILL.md나 references를 고친 뒤, 또는 스킬을 사용하는 모델이 바뀐 뒤 | 저장소의 `prose-check-eval` 스킬을 실행한다 |
+| 모델 채점 방식을 고친 뒤 | `node --test scripts/prose-check/judge.test.mjs` |
 | 모델이 바뀐 뒤 | `node scripts/prose-check/excess.mjs --model=<모델> --since=<날짜> --examples` |
 | 규칙의 오탐을 측정할 때 | `check.mjs --tsv=판정.tsv <글...>`로 판정 표를 만들고 label 칸을 채운 뒤 `node scripts/prose-check/precision.mjs 판정.tsv` |
 | 어절 기준을 다시 잴 때 | `node scripts/prose-check/calibrate.mjs [표본.tsv]` |
@@ -55,14 +58,14 @@ node scripts/prose-check/baseline.mjs --wiki
 
 | `source` 열 | 자료 | 펴낸 곳 | 주소 |
 |---|---|---|---|
-| `보도2011:쪽` | 「보도 자료 쓰기 길잡이」(2011) | 국립국어원 | https://www.korean.go.kr/front/etcData/etcDataView.do?mn_id=208&etc_seq=334 |
-| `공공2014:쪽` | 「쉬운 공공언어 쓰기 길잡이」(2014) | 문화체육관광부·국립국어원 | https://www.korean.go.kr/front/etcData/etcDataView.do?mn_id=208&etc_seq=399 |
+| `보도2011:쪽` | 「보도 자료 쓰기 길잡이」(2011) | 국립국어원 | [자료와 원문 PDF](https://www.korean.go.kr/front/reportData/reportDataView.do?mn_id=207&report_seq=618&searchOrder=date) |
+| `공공2014:쪽` | 「쉬운 공공언어 쓰기 길잡이」(2014) | 문화체육관광부·국립국어원 | [자료와 원문 PDF](https://www.korean.go.kr/front/etcData/etcDataView.do?mn_id=208&etc_seq=399) |
 
 쪽 번호는 PDF 파일의 쪽이다.
 
 | 파일 | 내용 |
 |---|---|
-| `pairs/style.tsv` | 문장 쌍. `kind`는 자료의 범주 이름이다. `expect`는 이 스킬에서 그 문제를 다루는 규칙이고, `-`는 다루지 않는 범주(맞춤법·조사·권위적 표현·차별 표현 등)다 |
+| `pairs/style.tsv` | 문장 쌍. `kind`는 원자료의 범주다. `expect`는 기존 26쌍의 평가에서 기대하는 규칙이고, `-`인 쌍은 그 평가의 탐지율에서 뺀다 |
 | `pairs/words.tsv` | 낱말 쌍. 어려운 한자어·외국어와 다듬은 말이다. `vocab.mjs`가 사용한다 |
 | `pairs/results.json` | `pairs.mjs --save`가 저장한 기준. 쌍마다 찾은 규칙과 사람 글의 1,000어절당 후보 수를 담는다 |
 
@@ -70,9 +73,37 @@ node scripts/prose-check/baseline.mjs --wiki
 
 `vocab.mjs`가 읽는 기초 어휘 목록(40,000개, 공공누리 제1유형)은 저장소에 넣지 않는다. `node scripts/prose-check/vocab.mjs --build`가 국립국어원에서 내려받아 데이터 폴더의 `basic-vocab.tsv`로 저장한다.
 
+## 한국어 문장의 호응과 어순 평가
+
+`judge.mjs --prepare`는 이전과 같은 52쌍으로 글 두 편을 만든다. 하위 에이전트에는 `jobs.json`의 프롬프트만 주고, `key.json`과 이 설명은 보여 주지 않는다. 보고서를 모은 뒤 `node scripts/prose-check/judge.mjs --score <폴더> --show`로 채점한다.
+
+기존 평가에서는 26쌍 중 몇 쌍을 찾았는지 센다. 고친 뒤 지적한 **건수**는 전체 52쌍에서 센다. 둘 다 기존 태그로 집계하므로 2026-10-23에 저장한 기준과 비교할 수 있다.
+
+호응·낱말 결합(K13)은 s001·s005·s038, 어순(K14)은 s003에서 따로 평가한다. 각 쌍의 원문과 교정문에 기대한 태그가 붙었는지 각각 센다. 한 문장을 여러 번 지적해도 해당 태그는 한 번만 센다. 문장 하나로 판단하기 어려운 편집 선택은 이 평가에서 뺐다. 예를 들어 s030의 수상자를 ‘응원’할지 ‘축하’할지는 문맥에 따라 달라진다.
+
+교정문에 같은 태그가 붙으면 `--show`로 어느 표현을 지적했는지 확인한다. 한 문장에는 같은 유형의 문제가 여럿 있을 수 있다. 또 태그가 맞았어도 모델이 제안한 수정문은 별도로 읽어야 한다. 새 평가를 도입하기 전에 만든 작업 폴더에서는 기존 규칙만 채점한다. 기준 파일에 같은 쌍과 태그로 측정한 기록이 있을 때만 새 결과를 비교한다.
+
 ## 측정 기록
 
-`pairs.mjs`와 `vocab.mjs`로 측정한 값이다. 스킬의 `references/research.md` 9절에는 결론만 있다. 다시 측정하면 날짜와 함께 이 절을 갱신한다.
+교정 쌍은 `pairs.mjs`와 `judge.mjs`, 어휘 등급은 `vocab.mjs`로 측정했다. 다시 측정하면 날짜와 함께 이 절을 갱신한다.
+
+### 한국어 문단 검토를 추가한 뒤 (2026-11-30)
+
+Codex(GPT-6)와 같은 문장 배열(seed 1)로 0.5.6, 첫 개정안, 보완한 지침을 비교했다. 실행마다 새 세션 두 개가 문서 한 편씩 읽었다. 표 안의 가운뎃점은 반복 실행을 구분한다.
+
+| 측정 | 0.5.6 | 첫 개정안 | 보완 후 |
+|---|---:|---:|---:|
+| 기존 26쌍 중 원문에 기대한 태그가 나온 쌍 | 13·14·12 | 6·5·6 | 9·9·9 |
+| 기존 26쌍 중 원문에 기존 태그가 하나라도 나온 쌍 | 22·22·22 | 11·12·11 | 13·15·14 |
+| 전체 52쌍의 교정문에 기존 태그로 나온 지적 건수 | 19·21·23 | 10·10·9 | 9·10·9 |
+| 새로 선정한 4쌍 중 원문에 기대한 K13·K14가 나온 쌍 | 해당 없음 | 4·4·4 | 4·4·4 |
+| 같은 4쌍 중 교정문에도 해당 태그가 나온 쌍 | 해당 없음 | 1·0·2 | 1·2·2 |
+
+기존 태그로 잡아내는 문장은 줄었다. 예를 들어 보완 후 첫 실행에서 “농기계 안전사고 관련 119 구조·구급 통계자료”의 명사 나열은 지나쳤다. 다른 태그로 같은 대목을 짚은 경우도 있었다. 국립국어원은 문장마다 한 문제를 교정했으므로 교정문에 붙은 지적이 줄었다는 수치만으로 정밀도가 높아졌다고 단정할 수 없다.
+
+새 규칙에서도 태그와 수정안은 달랐다. s003은 여러 배 중 ‘마도 3선’이 화제임을 먼저 밝히도록 고친 사례다. 보완 후 세 번 모두 원문에 K14가 붙었지만, 배 이름을 ‘이 중’ 바로 뒤로 옮긴 수정안은 한 번이었다. 교정문을 보고 다시 목간 판독부터 쓰자고 한 실행도 두 번이었다. s038에서는 ‘계획을 달성하다’를 ‘계획한 목표를 달성하다’로 고쳐, 계획을 이행한다는 뜻을 놓친 답이 나왔다. 이 때문에 `--show`에서 태그 옆의 수정안까지 읽는다.
+
+스크립트만 돌리면 형태소·정규식 모드 모두 기존 26쌍 중 7쌍에서 기대한 후보가 나왔다. 교정문에 후보가 나온 쌍은 52쌍 중 6쌍이었다. 2022년 이전 기술 글 379편(332,537어절)의 규칙별 빈도도 저장된 기준과 같았다. 문단 전체를 읽고 편집한 결과는 [문단별 비교와 판정 이유](paragraphs/review.md)에 기록했다.
 
 ### 교정 쌍 탐지 (2026-10-23)
 
