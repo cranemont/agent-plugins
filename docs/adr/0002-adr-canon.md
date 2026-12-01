@@ -1,6 +1,7 @@
 ---
 id: adr-0002
 created: 2026-08-09
+amended_by: adr-0004
 ---
 
 # ADR-0002: ADR 캐논 — 파생 상태, 순차 번호, 영문 파일명
