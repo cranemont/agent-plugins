@@ -1,28 +1,15 @@
 ---
 name: prose-check
-description: Review human-readable prose against ASD-STE100 (Simplified Technical English) and report findings with rule tags and concrete rewrites. Korean text uses an 80% adaptation. Each Korean rule traces to an STE Issue 9 rule number or is marked Korean-only. Korean text is also checked for plain written Korean (쉬운 글말): one speech level, no spoken contractions, no empty discourse frames, no whole-sentence bold. These rules remove the AI-like tone. English text uses STE as written. Use while writing text for people (docs, README, guides, PR bodies, commit messages, explanations, diagram labels, UI copy): read "When writing" first, then review before publishing. Also use when the user asks to review, check, or proofread writing, says "STE 검토", "문장 검사", "글 검토해줘", objects to wording ("직역투다", "○○가 뭐야", "이 용어도 없애"), or when another skill or a CLAUDE.md rule asks for a prose review. Do not trigger on casual chat.
+description: Review docs, guides, PRs, UI copy, diagram labels and other reader-facing prose. Use while drafting or when asked to proofread, simplify, check STE compliance, or fix awkward Korean or translationese. Review Korean paragraphs for usefulness, grammar, register and flow, then check technical terminology and wording. Apply ASD-STE100 to English and stricter action and warning rules to procedures. Report located findings with rewrites. Skip casual chat.
 ---
-
-Review prose so a reader who does not know the code can read it fast and in one meaning. The STE rule table is `references/rules.md`.
-
-The machine check only finds candidates. It never passes or fails a text. You decide each finding by reading, and every finding cites a rule tag from `references/rules.md`.
 
 ## When writing
 
-Follow these rules while you write text for people: guides, explanations, diagrams, narratives, and PR bodies. Then review the result with Steps 1–3 before you publish it. The full table is in `references/rules.md` §2. A project's own writing rules come first.
+Start with the reader’s purpose and the facts they need. A short change report can be a paragraph. Give headings to sections readers need to find independently. In Korean, keep the topic recognizable across sentences and choose verbs that fit their subjects and objects. Preserve an author’s wording when it already does that job.
 
-| Rule | In Korean text |
-|---|---|
-| One word, one meaning (1.1, 1.11) | Name one object or one action with one word in the whole text. Use the names that the screen and the code use |
-| Noun clusters (2.1) | Put at most three nouns in a row. Break a longer cluster with particles or a verb |
-| Active voice (3.6, 3.7) | The actor is the subject. Do not turn an action into a noun with `수행하다` or `이루어지다` |
-| One topic per sentence (4.1, 4.2) | The guide is 15 어절 for descriptions and 12 for procedures. Do not drop particles or subjects to make a sentence shorter |
-| Paragraphs (K4, 6.5, 6.6) | The point comes first. One topic, at most six sentences |
-| Lists (4.3) | Use a list or a table for three or more items or two or more conditions |
-| Plain written Korean (K9–K12) | One speech level. No contractions or spoken endings, no empty discourse frames, no whole-sentence bold, and no em dashes between clauses |
-| Diagrams (K5) | One question per diagram. Show the overview first and the details after it. An arrow label names what the actor does, not `연결` or `관계` |
+Use the project's product terms and voice. For procedures, give one action per step and put its conditions first. Place a warning before the hazardous action and state the consequence. For English, follow STE as written (25 words for descriptions and 20 for instructions). For Korean, sentence length prompts a closer read. The rule tags and their scope are in `references/rules.md`.
 
-English text follows STE as written: 25 words for descriptions, 20 for procedures, active voice, and simple tenses.
+Before publishing a draft, review it with Steps 0–3.
 
 ## Inputs
 
@@ -45,7 +32,7 @@ Options:
 - `--strict`: English only. Also apply the STE dictionary rules (1.1–1.4, 9.2). This skill does not bundle the dictionary, so say that word-level compliance needs the official dictionary or a deterministic checker such as OneRead.
 - `--fix`: apply the findings after reporting them. See "Fixing".
 
-## Step 0 — Classify
+## Step 0 — Classify and read the paragraph
 
 For each text, decide three things before reading for problems:
 
@@ -54,6 +41,10 @@ For each text, decide three things before reading for problems:
 3. **Target.** Review text that people who do not know the code will read. Code comments, ADRs, and design notes are compressed on purpose. Review them only when the user asks or the project's rules say so (`references/korean-patterns.md` §4).
 
 A project's own writing rules take precedence over this skill. Look for them in `CLAUDE.md`, `AGENTS.md`, or a style guide before you start.
+
+Before viewing the script output, read each heading with the paragraph below it and the sentences on either side of a change. What does the reader learn here or need to do next? Try removing a heading, an opening promise or a closing recap. If the same facts, decision and navigation survive, propose the deletion (K11). Keep an independently useful summary, a required template field, a warning or an exception.
+
+Read each surviving Korean paragraph once for meaning. Note where you had to reread to find the subject, attach a modifier or work out a change of actor. For an isolated sentence, judge only what the available context supports. Independent snippets in a collection are not consecutive events. Carry these notes into Step 2 even if the machine reports nothing.
 
 ## Step 1 — Machine candidates
 
@@ -107,7 +98,7 @@ A project can declare phrases that state a fact in its own domain, such as `메�
 
 - A phrase must have two or more 어절. A single word such as `남아` is ignored with a warning, so the list cannot hide a word everywhere.
 - The script matches the phrase against the raw file text. Write it as it appears in the file.
-- Add a phrase only after it passed the two conditions in `references/korean-patterns.md` §6. The list records a judgment. It is not a rule, and Step 2 still reads those sentences.
+- Record a phrase only after the contextual check in `references/korean-patterns.md` §6. The list records a judgment. It is not a rule, and Step 2 still reads those sentences.
 - The script looks for the file from the reviewed file's directory up to the repository root (the first directory with `.git`).
 - A reviewed file outside any repository, such as text extracted to a temporary folder, uses the list of the current directory's repository. A file inside another repository does not borrow it.
 
@@ -119,13 +110,12 @@ Read sentence by sentence with `references/rules.md` open. For Korean, also use 
 
 In the changed-lines modes, report findings on changed lines. Read the lines around them for context. Report an unchanged line only when the change breaks it. For example, a changed line renames a term that an unchanged line still uses (1.11).
 
-1. **Sentences.** One topic per sentence (4.1). A sentence over the length guide is a reason to look, not a verdict. Split it only when it has two or more topics. Do not drop particles or subjects to make it shorter (4.2).
-2. **Words.** For each doubtful noun or verb, ask the four questions: source, screen, reverse question, substitution (K1). Check for invented metaphors (K3), English calques (K2, K6), and vague verbs (3.7).
-3. **Core verbs.** List the verbs the text uses for its main actions. In a guide to a test, these are measuring, scoring, judging, and showing. Each verb has one meaning (1.3), and each action has one verb (1.11). Light verbs such as `보다` often carry several meanings in one text (`references/korean-patterns.md` §5). Three verbs have a fixed rule there: `쓰다` is not used at all (`사용한다` or `작성한다`), `두다` only means keep (`그대로 둔다`), and `잡다` only means catch (`예외를 잡는다`). `적다` in the write sense is not used either (`기록한다`). A word that is literally true still fails when the text names the same action with another word.
-4. **Plain written Korean (쉬운 글말).** Check the speech level (K9), spoken forms (K10), discourse frames (K11), and formatting (K12). The target is written grammar with everyday words. Do not "fix" a spoken form with officialese: `이건` becomes `이 값은`, not `본 건은`. A contrast that corrects a real reader assumption stays (K11). Procedures in `references/korean-patterns.md` §5.
-5. **Paragraphs.** The point comes first (K4). One topic, at most six sentences (6.5, 6.6). Keep connectors when you split sentences (6.2).
-6. **Structure.** Use a list or table for three or more items or two or more conditions (4.3). Put conditions before the instruction (5.4). Put warnings before the step, command first, risk after (7.1–7.3). Notes carry no instructions (5.5).
-7. **Labels and diagrams.** Box names use the same words as the body. Arrow labels say what the actor does, not `연결` or `관계`. The overview diagram comes before the detailed ones (K5). Headings, table headers, and labels are noun phrases, not plain-style Korean questions such as `무엇을 보나` or `왜 ~인가`, and not verb forms such as `고쳐서` or `나오면` (9.4).
+1. **Grammar (K13).** Match case particles to the predicate, including words shared across a list or coordinated clauses. Check whether the subject can do what the verb says and whether the object normally goes with that verb in this domain. Spell out the changed meaning or the missing link.
+2. **Flow (K14).** Identify what the sentence describes and what it says about that subject. If the reader must get through a long qualifier to discover the subject, try moving it ahead of the qualifier before changing any words. Keep a clear omitted subject. Restore the name where the actor changes or a pronoun has two possible referents. Join clauses when that clarifies a cause, condition or contrast. Check what each modifier or comparison refers to after the edit.
+3. **Technical wording.** Read the phrases inside each sentence as well. If consecutive nouns hide a modifier or a link between two actions, restore the particle or verb (STE 2.1, 4.2). If a passive hides who must act, identify the actor (3.6). If a noun carries the action or the predicate repeats it, try the verb (3.7, 3.4). Keep an automatic action, result state or change in capability explicit. Use K13 for a mismatch in grammar or word choice and K14 for the order or connection of information. Use the more specific STE tag when it describes the issue.
+   Check the source and screen for doubtful terms (K1–K3, K6, STE 1.10). Keep established names stable (1.11). A familiar verb can have different senses when its complements make the action clear (1.3).
+4. **Register and form.** Match the relationship between writer and reader and the voice of adjacent prose (K9, K10). Preserve an idiomatic contraction, passive or repeated term if it fits. Use a list, table or heading when it helps the reader find, compare or perform something (4.3, 9.4). Diagram labels must identify actors, objects and actions (K5). Report formatting only when it interferes with meaning or navigation (K12).
+5. **Procedures and warnings.** Verify each prerequisite before its instruction, one action per step, and the warning before the hazardous step. Keep commands out of notes (5.2–5.5, 7.1–7.3). Recheck English against its STE rules.
 
 ## Step 3 — Sweep and family search
 
@@ -133,28 +123,21 @@ When you decide a word must change, search the whole file for it, including SVG 
 
 ## Report
 
-Default output is a review, not an edit. List findings in file order:
+Give the smallest set of findings that would change the reader’s understanding or remove needless work. In file order, give the location, the closest rule tag, why this passage causes trouble and a concrete rewrite, deletion or move. For a grammatical error, identify the words that fail to agree. For a style suggestion, show what the reader could misread, unnecessarily repeat or struggle to find. One finding is enough for a passage and its redundant heading.
 
 ```
-docs/guide.md:42  [STE 6.5 원문]  한 문단에 저장 흐름과 재시도 정책을 함께 썼다.
-  → 재시도 정책을 새 문단으로 나눈다.
-docs/guide.md:57  [K2 한국어 고유]  "결과가 캐시에 남는다"는 물건이 놓이는 것처럼 썼다.
-  → "결과를 캐시에 저장한다."
+docs/guide.md:42  [K14 한국어 고유]  ‘이 파일’이 원본과 복사본 중 어느 쪽인지 알 수 없다.
+  → ‘복사본을 첨부하세요.’
 ```
 
-Each finding has four parts: location, rule tag, the problem in one sentence, and a concrete rewrite. Then:
-
-- Report S2 candidates that the script summarized on one line only when reading shows they hurt this text.
-- One line on machine candidates you judged false positives, with the reason. A word is a false positive only when no more precise word fits and the text does not name the same action with another word.
-- A count of findings by tag.
-- The items from `references/rules.md` §8 (pass criteria) that the text still misses.
+If there are no findings, say so briefly. Include candidate-by-candidate reasoning or counts when the caller requests an audit or a measurement. Use the requested report schema for automated evaluations.
 
 ## Fixing
 
 Edit only when the user asked for fixes, passed `--fix`, or the invoking skill says to apply them.
 
 - Rewrite whole sentences, particles included (STE 9.1). Never bulk-replace a word (K7).
-- In code files, edit inside comments only. String literals are screen text and tests depend on them. After the edit, compare the generated output before and after. It must be the same byte for byte, apart from timestamps.
+- For a comment edit, verify that the generated output stays the same. When the request covers UI copy in code, edit the displayed text and check the rendered result or its tests. Preserve interpolation, message keys and values the program uses for control flow.
 - After editing, check the diff for broken particles, doubled words, and edits inside longer words (`references/korean-patterns.md` §7). Then run Step 1 again.
 
 ## Maintaining the lists
@@ -176,12 +159,12 @@ The maintenance tools and their data are not part of the installed skill, so an 
 
 - The project's own writing rules win over this skill.
 - Every finding cites a tag from `references/rules.md`. Do not invent rules.
-- A long sentence with one topic stays as it is.
+- Length alone does not justify a rewrite.
 - Respond in the user's language.
 
 ## References
 
-- `references/rules.md`: the 53 STE rules, each with its Korean application and tag. It also holds the Korean-only rules K1–K12, the definition of plain written Korean, and severities. It also holds the length guides, strictness by text type, rejected alternatives, examples, and pass criteria.
+- `references/rules.md`: the 53 STE rules, each with its Korean application and tag. It also holds the Korean-only rules K1–K14, the definition of plain written Korean, and severities. It also holds the length guides, strictness by text type, rejected alternatives, examples, and pass criteria.
 - `references/korean-patterns.md`: the four questions, three causes, calque and vague-verb tables, false positives, how to fix without breaking particles.
 - `references/calibration.md`: the measurement behind 12 / 15 어절 (ratio 0.62 on 43 official STE examples), its limits, and how to redo it in the source repository.
 - `references/research.md`: where each rule came from, STE sources, effect studies, critiques, LLM and STE. §8 holds the evidence for K9–K12. §9 compares this skill with existing Korean checkers and research, and records the detection rate on edited sentence pairs.
