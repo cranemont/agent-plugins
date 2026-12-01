@@ -198,45 +198,36 @@ test('진짜 후보는 그대로 나온다', () => {
   assert.equal(r.code, 1);
 });
 
-test('쓰다는 모든 활용형이 후보이고, 두 뜻이 함께 나오면 1.3 전체 후보로도 보인다', () => {
-  const r = run('버전 `1.0`을 쓴다. 결과를 코드에 쓴다. 라이브러리를 쓰면 로그를 쓸 수 있다.\n');
-  assert.equal((r.out.match(/D 뜻이 둘인 동사 · STE 1\.3 {2}[쓰쓴쓸써썼씁]/g) ?? []).length, 4);
-  assert.match(r.out, /E 한 낱말 여러 뜻 · STE 1\.3 {2}쓰다 — 사용 \d곳.* · 작성 \d곳/);
-  assert.match(r.out, /사용한다\(사용 뜻\) · 작성한다·기록한다\(작성 뜻\)/);
+test('같은 일상 동사가 여러 뜻으로 쓰여도 문맥에서 뜻이 분명하면 후보가 없다', () => {
+  const prose = [
+    '연필을 쓴다. 편지를 쓴다.',
+    '기본값을 둔다. 나머지는 그대로 둔다.',
+    '날짜를 잡는다. 예외를 잡는다.',
+    '결과를 수첩에 적는다. 비용이 적다.',
+    '달력을 본다. 그날을 휴일로 본다.',
+  ].join('\n');
+  const r = run(prose, { args: ['--all', '--no-morph', '--json'] });
+  assert.equal(r.code, 0);
+  const result = JSON.parse(r.out);
+  assert.deepEqual(result.candidates, []);
+  assert.deepEqual(result.whole, []);
 });
 
-test('쓰다의 굳은 합성어는 후보가 아니다', () => {
-  const r = run('덮어쓰기와 글쓰기, 띄어쓰기, 읽기·쓰기 권한은 쓸모 있다. 쓰임새가 다르다. 애쓴다. 힘쓴다. 신경 쓴다.\n');
-  assert.doesNotMatch(r.out, /뜻이 둘인 동사/);
+test('뜻이 비슷한 말이 서로 다른 일을 가리키면 파일 전체 용어 후보가 없다', () => {
+  const prose = [
+    '자로 길이를 잰다. 센서는 온도를 측정한다.',
+    '두 지도를 견주고 가격을 비교한다.',
+    '직원이 고객에게 간다. 본사는 메일을 전달한다.',
+    '기록은 서버에 남는다. 사진을 저장한다.',
+  ].join('\n');
+  const result = JSON.parse(run(prose, { args: ['--all', '--no-morph', '--json'] }).out);
+  assert.deepEqual(result.whole, []);
 });
 
-test('두다는 유지 뜻(그대로 둔다·~해 둔다)을 뺀 나머지가 후보다', () => {
-  const hit = run('상한 검사를 둔다. 임계값을 따로 둔다. 사본을 하나 더 둔다.\n');
-  assert.equal((hit.out.match(/D 뜻이 둘인 동사 · STE 1\.3 {2}둔다/g) ?? []).length, 3);
-  const keep = run('나머지는 그대로 둔다. 결과를 저장해 둔다. 도구가 찾아 둔 후보다. 화면에 보이게 둔다. 두 개를 둘 다 본다.\n');
-  assert.doesNotMatch(keep.out, /뜻이 둘인 동사/);
-  // 두 뜻이 함께 나오면 1.3 전체 후보다
-  assert.match(run('상한 검사를 둔다. 나머지는 그대로 둔다.\n').out, /E 한 낱말 여러 뜻 · STE 1\.3 {2}두다 — 추가·설정 1곳.* · 유지 1곳/);
-});
-
-test('잡다는 catch 뜻(예외·오류를 잡는다)을 뺀 나머지가 후보다', () => {
-  const hit = run('임계값을 높게 잡는다. 기준을 잡고 비교한다.\n');
-  assert.equal((hit.out.match(/D 뜻이 둘인 동사 · STE 1\.3 {2}잡/g) ?? []).length, 2);
-  const keep = run('예외를 잡는다. 오류를 잡고 다시 시도한다. `ApiError`를 모두 잡는다. 에러가 잡힌다. 자리를 잡는다. 균형을 잡는다. 잡음이 섞인다. 오해를 바로잡는다.\n');
-  assert.doesNotMatch(keep.out, /뜻이 둘인 동사/);
-  assert.match(run('임계값을 높게 잡는다. 예외를 잡는다.\n').out, /E 한 낱말 여러 뜻 · STE 1\.3 {2}잡다 — 설정 1곳.* · catch 1곳/);
-});
-
-test('쓰다의 -자 꼴과 관형 피동 꼴(쓰자·쓰인)도 후보다', () => {
-  const r = run('`문`을 쓰자 비유가 늘었다. 타입으로 쓰인 선언이다.\n');
-  assert.equal((r.out.match(/D 뜻이 둘인 동사 · STE 1\.3 {2}쓰[자인]/g) ?? []).length, 2);
-});
-
-test('적다는 기록 뜻의 꼴만 후보다. 적은 비용·적게·적어도는 아니다', () => {
-  const hit = run('설정값을 문서에 적는다. 결과를 따로 적어 둔다. 로그에 적었다. 표에 적힌 값이다.\n');
-  assert.equal((hit.out.match(/D 뜻이 둘인 동사 · STE 1\.3 {2}[^\n]*적/g) ?? []).length, 4);
-  const keep = run('적은 비용으로 끝난다. 메모리를 적게 사용한다. 적어도 한 번은 확인한다. 트래픽이 적어 문제가 없다. 데이터를 적은 메모리로 읽는다.\n');
-  assert.doesNotMatch(keep.out, /뜻이 둘인 동사/);
+test('같은 글에 일상 동사가 있어도 이중 피동은 찾는다', () => {
+  const r = run('연필을 쓴다. 이 값은 파일에 쓰여진다.\n', { args: ['--all', '--no-morph'] });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /이중 피동 · STE 3\.4 {2}쓰여진다/);
 });
 
 test('찍다는 로그·콘솔 같은 출력 대상 뒤에서만 후보다. 사진·도장을 찍는다는 아니다', () => {
@@ -302,13 +293,6 @@ test('물결표 펜스의 정보 문자열에는 백틱이 와도 펜스다', ()
   assert.match(r.out, /\n\s+7 {2}S2 C 직역투 문형 · K6 {2}에 의해/);
 });
 
-test('두다의 기본형과 연결형(두다·두어야·두어서)도 후보다 — 수사 두·두어와 앞두다·그만두다는 아니다', () => {
-  const hit = run('예외를 두다. 검사를 두어야 한다. 상한을 두어서 막는다. 사용자가 둔 값이다.\n');
-  assert.equal((hit.out.match(/D 뜻이 둘인 동사 · STE 1\.3 {2}[두둔]/g) ?? []).length, 4);
-  const keep = run('두 개를 두어 번 본다. 두어 명이 배포를 앞두고 검사를 그만둔다. 결과를 거둔다.\n');
-  assert.doesNotMatch(keep.out, /뜻이 둘인 동사/);
-});
-
 test('높임 등급 검사는 <script> 안의 글을 세지 않는다', () => {
   const prose = '<p>서버가 응답을 돌려주었습니다. 클라이언트가 요청을 보냈습니다. 서버가 로그를 적었습니다. 사용자가 화면을 보았습니다.</p>\n';
   const script = '<script>' + 'x("했습니다.");'.repeat(5) + 'y("한다.");'.repeat(5) + '</script>\n';
@@ -336,4 +320,45 @@ test('HTML의 <strong> 문장과 줄표 개체도 K12 후보다 — 표 칸을 �
   const r = run(html, { ext: 'html', args: ['--all', '--no-morph'] });
   assert.match(r.out, /S1 I 형식 · K12 {2}<strong>/);
   assert.equal((r.out.match(/S2 I 형식 · K12/g) ?? []).length, 1);
+});
+
+test('--staged는 인덱스, --base는 HEAD, --diff는 작업 트리에서 바뀐 줄을 읽는다', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'prose-check-git-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const docs = path.join(repo, 'docs');
+  fs.mkdirSync(docs);
+  const git = (...args) => {
+    const r = spawnSync('git', [
+      '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+      '-c', 'commit.gpgSign=false', '-c', `core.hooksPath=${os.devNull}`, ...args,
+    ], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const candidates = (mode) => {
+    const r = spawnSync(process.execPath, [CHECK, mode, '--json', '--no-morph', '.'], { cwd: docs, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stderr || r.stdout);
+    return JSON.parse(r.stdout).candidates.map(({ file, line, word }) => [file, line, word]);
+  };
+  const name = '검토 [초안].md';
+  const renamed = path.join(docs, name);
+  const note = (lastLine) => `문지기\n첫 번째 항목을 확인합니다.\n두 번째 항목을 확인합니다.\n${lastLine}\n`;
+  git('init', '-q');
+  fs.writeFileSync(path.join(docs, '이전.md'), note('완료'));
+  git('add', 'docs');
+  git('commit', '-qm', 'original');
+
+  git('mv', 'docs/이전.md', `docs/${name}`);
+  fs.writeFileSync(renamed, note('동봉'));
+  fs.writeFileSync(path.join(repo, '밖.md'), '문지기\n');
+  git('add', '-A');
+  fs.writeFileSync(renamed, note('무주공산'));
+  fs.writeFileSync(path.join(docs, '새 파일.md'), '임자\n');
+  assert.deepEqual(candidates('--staged'), [[name, 4, '동봉']]);
+  assert.deepEqual(candidates('--diff'), [[name, 4, '무주공산'], ['새 파일.md', 1, '임자']]);
+
+  git('commit', '-qm', 'rename');
+  git('add', '--', `:(literal)docs/${name}`);
+  fs.unlinkSync(renamed);
+  assert.deepEqual(candidates('--base=HEAD~1'), [[name, 4, '동봉']]);
+  assert.deepEqual(candidates('--staged'), [[name, 4, '무주공산']]);
 });

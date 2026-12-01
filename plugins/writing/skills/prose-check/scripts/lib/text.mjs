@@ -74,12 +74,61 @@ const HTML_BLOCK = new Set('html body main header footer section article aside n
 const HTML_VOID = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
 const ENTITY = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", mdash: '—', ndash: '–', middot: '·', hellip: '…', rarr: '→', larr: '←', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’' };
 /** 주석 · 원문 요소(script·style·pre·textarea) · <code> · 태그 · 문자 개체 · 공백 · 글자 */
-const HTML_TOKEN = /<!--[\s\S]*?(?:-->|$)|<(script|style|pre|textarea)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<code\b[^>]*>[\s\S]*?<\/code\s*>|<(\/?)([A-Za-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|&(#\d{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z]{2,8});|\s+|[^<&\s]+|[<&]/gi;
+const HTML_TOKEN = /<!--[\s\S]*?(?:-->|$)|<(script|style|pre|textarea)\b((?:[^>"']|"[^"]*"|'[^']*')*)>[\s\S]*?(?:<\/\1\s*>|$)|<code\b[^>]*>[\s\S]*?<\/code\s*>|<(\/?)([A-Za-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|&(#\d{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z]{2,8});|\s+|[^<&\s]+|[<&]/gi;
 
-function decodeEntity(name) {
-  if (name[0] !== '#') return ENTITY[name.toLowerCase()] ?? ' ';
+function decodeEntity(name, unknown = ' ') {
+  if (name[0] !== '#') return ENTITY[name.toLowerCase()] ?? unknown;
   const n = /^#[xX]/.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
   return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' ';
+}
+
+/** 이스케이프를 풀어 읽되, 후보 위치는 원본 파일의 UTF-16 오프셋으로 돌려준다. */
+function decodedValue(raw, start, escapes, decode) {
+  const shifts = [];
+  let removed = 0;
+  const text = raw.replace(escapes, (escape, index) => {
+    const value = decode(escape);
+    removed += escape.length - value.length;
+    shifts.push({ end: index + escape.length - removed, removed });
+    return value;
+  });
+  return { text, sourceAt: (i) => start + i + (shifts.findLast((s) => s.end <= i)?.removed ?? 0) };
+}
+
+const DISPLAY_ATTR = new Set(['alt', 'title', 'aria-label', 'placeholder']);
+const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gd;
+
+/** JSON 값과 HTML 속성값을 각각 하나의 문구로 읽는다. 태그와 본문은 기존 서식 검사에 사용한다. */
+export function displayText(file, text, masked) {
+  const values = [];
+  if (/\.json$/i.test(file)) {
+    try { JSON.parse(text); } catch { return { body: text, values }; }
+    for (const m of text.matchAll(/"((?:\\.|[^"\\])*)"(\s*:)?/g)) {
+      if (!m[2]) values.push(decodedValue(m[1], m.index + 1, /\\(?:u[\da-fA-F]{4}|.)/g, (s) => JSON.parse('"' + s + '"')));
+    }
+    return { body: '', values };
+  }
+
+  if (!masked.includes('<')) return { body: text, values };
+  let body = '', from = 0;
+  for (const m of masked.matchAll(HTML_TOKEN)) {
+    const [, raw, rawAttrs, slash, tag, tagAttrs] = m;
+    const attrs = raw?.toLowerCase() === 'textarea' ? rawAttrs : tagAttrs;
+    if (!attrs || !/^\s/.test(attrs)) continue;
+    const start = m.index + 1 + (slash?.length ?? 0) + (raw ?? tag).length;
+    for (const attr of attrs.matchAll(ATTRIBUTE)) {
+      if (!DISPLAY_ATTR.has(attr[1].toLowerCase())) continue;
+      const span = attr.indices[2] ?? attr.indices[3] ?? attr.indices[4];
+      if (!span) continue;
+      const at = start + span[0];
+      const value = text.slice(at, start + span[1]);
+      values.push(decodedValue(value, at, /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z]{2,8});/gi, (s) => decodeEntity(s.slice(1, -1), s)));
+    }
+    const end = start + attrs.length - (attrs.endsWith('/') ? 1 : 0);
+    body += text.slice(from, start) + text.slice(start, end).replace(/[^\n]/g, ' ');
+    from = end;
+  }
+  return { body: body + text.slice(from), values };
 }
 
 /**
@@ -136,7 +185,7 @@ export function htmlEntries(text) {
     }
   };
   for (const m of text.matchAll(HTML_TOKEN)) {
-    const [tok, raw, slash, tagName, , entity] = m;
+    const [tok, raw, , slash, tagName, , entity] = m;
     if (tok.startsWith('<!--')) continue;
     if (raw) { flush(); para++; continue; }
     if (/^<code\b/i.test(tok)) { put('C', m.index); continue; }

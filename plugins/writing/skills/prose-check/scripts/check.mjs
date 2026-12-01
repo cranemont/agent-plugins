@@ -5,21 +5,17 @@
  * 낱말 목록은 자주 나오는 실수의 예일 뿐이다. 다음 실수는 여기 없는 낱말로
  * 나온다. 판정은 references/korean-patterns.md의 네 질문과 references/rules.md가 한다.
  *
- * 일부러 원시 텍스트를 훑는다. SVG <text>, 표 머리, title·alt 속성, 칩 라벨까지 본다.
- * 본문만 고치면 도형 안 글자가 그대로 남기 쉽기 때문이다.
+ * 본문과 함께 SVG <text>, 표 머리, JSON 문자열 값, title·alt 같은 표시 문구도 검사한다.
  *
  * 글이 아닌 영역은 보지 않는다. <script>·<style>·HTML 주석·<pre>·코드 블록·코드 스팬(백틱, <code>)이다.
  * 코드 스팬은 지우지 않고 한 어절로 센다(rules.md 4절). 블록 요소의 태그(</p>·</li>·</td>·<br> 등)는
  * 문장 경계다. 줄바꿈 없는 HTML에서 이웃 요소의 글이 한 문장으로 붙지 않게 한다.
  *
- * 프로젝트는 자기 분야의 사실 표현을 `.prose-check-allow`에 적을 수 있다(SKILL.md "Allow list").
+ * 프로젝트는 자기 분야의 사실 표현을 `.prose-check-allow`에 적을 수 있다.
  * 그 글자 안에 있는 낱말 후보는 보고하지 않고, 뺀 수만 보인다.
  *
  * 긴 문장·명사 사슬 후보는 낱말 후보와 따로 센다. 어절 수는 기준이지 상한이 아니다.
  * 주제가 하나인 긴 문장은 그대로 둔다.
- *
- * 낱말 하나만 보지 않고 파일 전체도 본다. 같은 일을 두 낱말로 부르는 짝(STE 1.11)과 문형마다 뜻이
- * 갈리는 가벼운 동사(STE 1.3)는 한 글 안에 두 쪽이 다 나올 때 후보가 된다.
  *
  * 마크다운·HTML 글은 문장마다 높임 등급을 가린다(K9). HTML은 요소 종류로 줄 종류를 정한다. 제목·표 칸·버튼은
  * 이름표라 세지 않는다. 형태소 분석기 Kiwi가 있으면 축약형·구어 부사·감탄사(K10)를 형태소로 찾고,
@@ -52,51 +48,13 @@
  *                  규칙별 정밀도를 측정한다.
  *
  * diff 모드에서는 파일 전체를 읽어 문장을 나누고, 추가되거나 바뀐 줄에 있는 후보만 보고한다.
- * 경로를 주면 git pathspec으로 범위를 좁힌다. 코드 주석은 일부러 압축해 작성한 글이라 기본 범위에서
- * 뺀다(SKILL.md Step 0).
+ * 경로를 주면 git pathspec으로 범위를 좁힌다. 코드 주석은 --code로 포함할 수 있다.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tokenize, setup, venvPython, dataDir, setupSkipped, skipSetup } from './lib/kiwi.mjs';
-import { maskCode, MARKDOWN, HTML, htmlEntries, linesOf, sentencesOf as splitSentences, surfaceLevel, morphLevel, LEVEL_NAME } from './lib/text.mjs';
-
-// ── 뜻이 둘인 동사 (STE 1.3) — 쓰다·두다·잡다. 기준은 korean-patterns.md §5 ──
-/** 받침이 없고 모음이 ㅏ·ㅐ·ㅓ·ㅕ·ㅘ·ㅙ·ㅝ·ㅞ인 글자 전부. `-아/-어` 연결어미로 끝나는 말의 마지막 글자다 */
-const OPEN_AEO = [...Array(19).keys()].flatMap((i) => [0, 1, 4, 6, 9, 10, 14, 15].map((v) => String.fromCharCode(0xac00 + (i * 21 + v) * 28))).join('');
-/** 모음은 같지만 동사가 아닌 말의 마지막 글자 — 더·다·저·하나·개·대·채·배·째·여러·아마·자·야·조사 가 */
-const NOT_VERB_END = '더다저나개대채배째러마자야가';
-/** 쓰다의 활용형. `쓸모`·`쓸데`는 `쓸 `이 아니라 빠지고, `쓰임새`는 뒤를 본다 */
-const SSEU = '(?:쓴다|씁니다|쓰(?:고|는|며|면|지|기|려|도록|자|인다|이는|이고|이며|이면|이지|입니다|일(?= )|여|였)|쓰임(?!새)|쓰인(?= )|쓴(?= )|쓸(?= )|써(?= |서|야|도)|썼|쓰다(?![가-힣]))';
-/** 굳은 합성어 — 덮어쓰다·글쓰기·띄어쓰기·붙여쓰기·받아쓰기·애쓰다·힘쓰다·신경 쓰다·마음 쓰다·읽기·쓰기 */
-const SSEU_IDIOM = '(?:덮어|글|띄어|들여|붙여|받아|애|힘|신경 ?|마음 ?|읽기[·/,]? ?)';
-/**
- * 두다의 활용형. 기본형 `두다`와 연결형 `두어`(두어야·두어서·두어도·두어라, 쉼표·마침표 앞)도 본다.
- * 수사 `두`·`둘`·`두어`와 겹치는 꼴(`두 개`·`둘 다`·`두어 번`)은 넣지 않는다
- */
-const DU = '(?:둔다|둡니다|두(?:고|는|며|면|지|기|려|도록|었)|둔(?= )|둬|뒀|(?<![가-힣])두다(?![가-힣])|(?<![가-힣])두어(?:야|서|도|라|(?=\\s*(?:[,.;:)]|$))))';
-/** 유지 뜻 — 그대로 둔다 · 그냥 둔다 · 가만히 둔다 · ~게 둔다 */
-const DU_KEEP = '(?:그대로|그냥|가만히?|[가-힣]게) ?';
-/** 보조 용언 `-아/-어 두다`(저장해 둔다 · 찾아 둔 후보) — 결과를 유지하는 뜻이라 뺀다 */
-const DU_AUX = `(?![${NOT_VERB_END}])[${OPEN_AEO}]\\s?`;
-/** 굳은 말 — 앞두다·그만두다·거두다·가두다 */
-const DU_IDIOM = '(?:앞|그만|거|가)';
-/** 잡다의 활용형. `잡지`는 `않·못` 앞에서만, `잡다`는 홀로 있을 때만 본다 */
-const JAB = '(?:잡는다|잡습니다|잡(?:고|는|은|을|으면|으며|기|도록|으려)|잡아(?!먹)|잡았|잡지(?= ?않| ?못)|잡다(?![가-힣])|잡힌다|잡힙니다|잡(?:히는|히고|히면|혀|혔)|잡힌(?= ))';
-/**
- * catch 뜻 — 목적어가 예외·오류·에러·실패·버그·Error·Exception. 부사 하나는 건너뛴다(오류를 모두 잡는다).
- * 코드 스팬(`ApiError`)은 가린 글에서 공백 세 칸 이상이다. 그것이 목적어면 예외 클래스로 보고 catch로 센다
- */
-const JAB_CATCH = '(?:예외|오류|에러|실패|버그|[A-Za-z]*(?:[Ee]rror|[Ee]xception)|[ ]{3,})[를을만도는은이가]?\\s?(?:[가-힣A-Za-z]+\\s)?';
-/** 굳은 말 — 붙잡다·사로잡다·걷잡다·손잡이·자리 잡다·틀을 잡다·균형을 잡다·중심을 잡다·방향을 잡다·감을 잡다·초점을 잡다 */
-const JAB_IDIOM = '(?:붙|사로|걷|손|바로|자리를? ?|틀을 ?|균형을 ?|중심을 ?|방향을 ?|감을 ?|초점을 ?)';
-const sseuRe = () => new RegExp(`(?<!${SSEU_IDIOM})${SSEU}`, 'g');
-const duRe = () => new RegExp(`(?<!${DU_KEEP})(?<!${DU_AUX})(?<!${DU_IDIOM})${DU}`, 'g');
-const jabRe = () => new RegExp(`(?<!${JAB_CATCH})(?<!${JAB_IDIOM})${JAB}`, 'g');
-/** 쓰다의 두 뜻을 문형으로 가른다 — 목적어가 글이면 작성, 매체에 `에`면 작성, 나머지는 사용 */
-const WRITE_OBJ = '(?:글|문장|문서|코드|주석|로그|메시지|제목|본문|설명|문단|보고서|메일|문구|글자|답|목록|요약|정의|이유|근거|테스트|스크립트|쿼리|SQL|리뷰|댓글|커밋 메시지|PR 본문|한 줄|두 줄|줄)';
-const WRITE_FORM = '(?:명사구|명령형|의문형|해라체|합쇼체|영어|한국어|한글|대문자|소문자|목록|표|번호|문장|단수|복수|현재형|과거형|능동|수동|줄임말|약어|기호|숫자|단위|백분율)';
-const WRITE_MEDIUM = '(?:글|로그|파일|코드|문서|표|칸|줄|본문|주석|메일|화면|테이블|디스크|메모리|DB|데이터베이스|버퍼|스토리지|S3|시트|노트|셀|필드|란|여기|거기|위|아래|옆|앞|뒤|끝|제목)';
+import { displayText, maskCode, MARKDOWN, HTML, htmlEntries, linesOf, sentencesOf as splitSentences, surfaceLevel, morphLevel, LEVEL_NAME } from './lib/text.mjs';
 
 /** 굵게 한 글이 문장 하나인가. 여섯 어절 이상이거나, 네 어절 이상이고 종결어미로 끝나면 문장으로 본다 */
 function boldSentence(inner) {
@@ -126,6 +84,8 @@ function proseDash(m, t) {
 /** 같은 글자로 끝나는 명사 — 개요·필요(요), 화면·측면·표면(면). 문서·순서(서)는 앞 글자에 받침이 있어서 따로 거른다 */
 const HEAD_NOUN_YO = /(?:필요|중요|주요|수요|개요|요요|소요|강요|불필요)$/;
 const HEAD_NOUN_MYEON = /(?:화|측|표|단|정|도|지|평|전|후|국|방|장|반|내|외|양|이)면$/;
+/** 받침이 없고 모음이 ㅏ·ㅐ·ㅓ·ㅕ·ㅘ·ㅙ·ㅝ·ㅞ인 글자. 표 머리에서 `고쳐서` 같은 연결형을 찾는다. */
+const OPEN_AEO = [...Array(19).keys()].flatMap((i) => [0, 1, 4, 6, 9, 10, 14, 15].map((v) => String.fromCharCode(0xac00 + (i * 21 + v) * 28))).join('');
 /**
  * 표 머리 칸이 동사 형태로 끝났는가(STE 9.4). 형태만 가린다: `고쳐서`·`나오면`·`그대로 둔다`는 후보다.
  * `-서`는 `-아/-어서`(고쳐서·바꿔서)만 본다. `-고`·`-지`는 참고·경고·메시지 같은 명사가 많아서 보지 않는다
@@ -207,7 +167,7 @@ const RULES = [
   // 활용형은 해라체·합쇼체의 현재(-ㄴ다·-ㅂ니다)와 과거(-았다·-았습니다·-았고)를 함께 넣는다. 판단 글은 합쇼체가 많다
   { id: 'C', tag: '직역 동사 · K2', re: /(?<!일)자리(?!표시자|수)/g, fix: '가리키는 것을 작성한다: 줄 · 파일 · 심볼 · 곳' },
   // `받는 사람`은 수신자를 뜻하는 굳은 말이고, `영향받다`·`지적받다`는 한국어에 원래 있는 말이라 뺀다.
-  // 목적어가 코드 스팬이면(`500`을 받은 메시지) 응답·값을 실제로 받는 말이라 뺀다. 코드 스팬은 가린 글에서 공백 세 칸 이상이다(잡다의 catch 판별과 같다)
+  // 목적어가 코드 스팬이면(`500`을 받은 메시지) 응답·값을 실제로 받는 말이라 뺀다. 코드 스팬은 가린 글에서 공백 세 칸 이상이다
   { id: 'C', tag: '직역 동사 · K2', sev: 'S2', re: /(?<!영향|영향을 |주고|돌려|넘겨|전달|이어|물려|지적| {3}[을를] )받(?!는 사람)(?:는다|습니다|고 |는 |은 |아 |아서 |았다|았습니다|았고 |았던 )/g, fix: '붙는다 · 차지한다 · 생긴다 · 읽는다' },
   { id: 'C', tag: '직역 동사 · K2', sev: 'S2', re: /남(?:는다|습니다|고 |는 |긴다|깁니다|겼다|겼습니다|긴 |겨 |기고 |아 있|았다|았습니다|았고 |았던 )/g, fix: '하나뿐이다 · 보인다 · 그대로 둔다 · 기록한다' },
   { id: 'C', tag: '개수 문장 · K8', re: /(?:은|는|이|가) (?:둘|셋|넷|다섯|여섯|일곱|여덟)(?:이다|뿐이다|이고)/g, fix: '이어지는 목록만 봐도 아는 개수라면 예고 문장을 덜어낸다' },
@@ -225,13 +185,6 @@ const RULES = [
   { id: 'D', tag: '모호한 동사 · STE 3.7', re: /처리(?:한다|합니다|하는)|수행(?:한다|합니다|하는)|진행(?:된다|됩니다)|이루어(?:진다|집니다)|관리(?:한다|합니다)|담당(?:한다|합니다)/g, fix: '무슨 일이 일어나는지 작성한다. 함수 이름과 반환값을 확인한다' },
   // `반영한다`도 무엇이 어디에 들어가는지 밝히지 않는 말이다. 사람이 작성한 기술 글에도 흔해서 밀도로 본다(S2)
   { id: 'D', tag: '모호한 동사 · STE 3.7', sev: 'S2', re: /반영(?:한다|합니다|하는|하면|하고|했다|했습니다|된다|됩니다|되는|되면)/g, fix: '무엇이 어디에 저장되거나 바뀌는지 작성한다' },
-  // 뜻이 둘인 동사 — 쓰다는 모든 꼴, 두다는 유지 뜻(그대로 둔다·~해 둔다)을 뺀 나머지, 잡다는 catch 뜻(예외를 잡는다)을 뺀 나머지
-  { id: 'D', tag: '뜻이 둘인 동사 · STE 1.3', re: sseuRe(), fix: '두 뜻이 혼동될 때의 대안: 사용한다(사용 뜻) · 작성한다·기록한다(작성 뜻)' },
-  // 적다(기록 뜻)의 문형을 찾는다. `적은 비용`·`적게`·`적어도`(양이 적다)와 겹치지 않는 꼴만 본다:
-  // 목적어·처소 뒤의 활용형, 형용사에는 없는 `적는다`·`적는`, 보조 용언 `적어 두다·놓다`, 피동 `적히다`
-  { id: 'D', tag: '뜻이 둘인 동사 · STE 1.3', re: /(?:[을를] (?:[가-힣]+ )?|에 |에다 )적(?:는다|습니다|었다|었습니다|어(?!도)|고 |으면|으며|는 |기 )|(?<![가-힣])적는(?:다|\s)|(?<![가-힣])적어 ?(?:둔|두|뒀|둬|놓|놨)|(?<![가-힣])적(?:힌|혀|히는|힌다|혔)/g, fix: '단순히 메모하는 일인지 정해진 곳에 기록하는 일인지 확인한다' },
-  { id: 'D', tag: '뜻이 둘인 동사 · STE 1.3', re: duRe(), fix: '무엇을 어디에 두는지 모호할 때 동작을 밝힌다' },
-  { id: 'D', tag: '뜻이 둘인 동사 · STE 1.3', re: jabRe(), fix: '무엇을 잡는지 앞뒤 문장으로도 알기 어려운지 확인한다' },
 
   // ── E. 문장 규칙 — ASD-STE100을 한국어로 옮긴 것 ──
   // 이·히·리·기 피동에 `-어지다`를 겹친 꼴. `그려지다`·`옮겨지다`처럼 피동이 한 번인 말은 넣지 않는다
@@ -277,58 +230,6 @@ const RULES = [
   { id: 'I', tag: '형식 · K12', re: /\*\*([^*\n]+)\*\*/g, when: (m) => boldSentence(m[1]), fix: '문장 전체를 굵게 하지 않는다. 짧은 낱말만 굵게 한다' },
   { id: 'I', tag: '형식 · K12', re: /<(strong|b)\b[^>]*>([^<]+)<\/\1\s*>/gi, when: (m) => boldSentence(m[2]), fix: '문장 전체를 굵게 하지 않는다. 짧은 낱말만 굵게 한다' },
   { id: 'I', tag: '형식 · K12', sev: 'S2', re: /—|&mdash;|&#8212;|&#x2014;/gi, when: proseDash, fix: '괄호를 사용하거나 문장을 나눈다' },
-];
-
-/**
- * 한 글 안에서 같은 일을 두 낱말로 부르는 짝 (STE 1.11). 두 쪽이 다 나오면 후보다.
- * 이 짝도 지난 실수의 예일 뿐이다. 판정은 SKILL.md Step 2의 핵심 동사 목록이 한다.
- */
-const SAME_ACT = [
-  { label: '재다 · 측정하다', a: /(?<![가-힣])(?:잽니다|잰다|쟀|잰|재(?:나|는|려는|려고|려면|도록|서|며|면|어))(?![가-힣])/g, b: /측정/g, fix: '한 동사로 맞춘다. 대개 측정한다' },
-  { label: '견주다 · 비교하다', a: /견주|견줘|견준/g, b: /비교/g, fix: '한 동사로 맞춘다' },
-  { label: '가다 · 보내다(전송 뜻)', a: /에게(?:만|는)? (?:갑니다|간다|가고|가지 않|가는)/g, b: /보냅니다|보내고|보내지|전달/g, fix: '전송은 한 동사로 맞춘다: 보낸다 · 전달한다' },
-  { label: '남다 · 저장하다(저장 뜻)', a: /(?:으로|로|에) 남(?:고|는다|습니다|는|아)/g, b: /저장|기록/g, fix: '저장은 한 동사로 맞춘다: 저장한다 · 기록한다' },
-];
-
-/**
- * 한 낱말이 여러 뜻으로 나오는지 (STE 1.3). 가벼운 동사는 문형마다 뜻이 갈린다.
- * 두 문형 이상이 한 글에 나오면 후보다. 문형만 보므로 뜻은 읽는 쪽이 판정한다.
- */
-const SENSES = [
-  {
-    label: '보다',
-    fix: '뜻마다 구체 동사로 바꾼다: 측정한다 · 점수를 준다 · ~라고 정한다 · 볼 수 있다(열람). `~해 보다`는 그대로 둔다',
-    forms: [
-      { sense: '측정·평가', re: /[을를] (?:봅니다|본다|보나|보는 |보므로|봐서)|무엇을 보나/g },
-      { sense: '간주', re: /(?:으로|로) (?:봅니다|본다|보고 |보는 |보므로)/g },
-      { sense: '의견', re: /다고 (?:봅니다|본다|보고 )/g },
-      { sense: '열람', re: /화면(?:에서|으로)(?:만|도)? (?:봅니다|본다|보고 |볼 )/g },
-    ],
-  },
-  {
-    label: '쓰다',
-    fix: '두 문장에서 독자가 어느 동작인지 혼동할 때만 목적어나 동사를 구체화한다',
-    forms: [
-      { sense: '사용', re: new RegExp(`(?<!${WRITE_OBJ})[을를] ${SSEU}|(?<!${WRITE_FORM})(?:으로|로) ${SSEU}|(?<!${WRITE_MEDIUM})에 ${SSEU}|(?:만|도|처럼|까지|대신) ${SSEU}`, 'g') },
-      { sense: '작성', re: new RegExp(`${WRITE_OBJ}[을를]? ?${SSEU}|${WRITE_FORM}(?:으로|로) ${SSEU}|${WRITE_MEDIUM}에(?:다가?)? ?${SSEU}|[다라]고 ${SSEU}`, 'g') },
-    ],
-  },
-  {
-    label: '두다',
-    fix: '추가·설정 뜻은 추가한다·설정한다. 유지 뜻(그대로 둔다)은 그대로 둔다',
-    forms: [
-      { sense: '추가·설정', re: duRe() },
-      { sense: '유지', re: new RegExp(`${DU_KEEP}${DU}`, 'g') },
-    ],
-  },
-  {
-    label: '잡다',
-    fix: '설정 뜻은 정한다·설정한다. catch 뜻(예외를 잡는다)은 그대로 둔다',
-    forms: [
-      { sense: '설정', re: jabRe() },
-      { sense: 'catch', re: new RegExp(`${JAB_CATCH}${JAB}`, 'g') },
-    ],
-  },
 ];
 
 const args = process.argv.slice(2);
@@ -394,26 +295,16 @@ function maskedOf(file, text) {
 }
 
 /**
- * 사람이 읽는 글만 꺼낸다. JSON(서사 초안)은 문자열 값, 코드 파일은 주석, 나머지는 글이 아닌 영역과 태그를 뺀 본문이다.
+ * 본문이나 문구를 문장 검사용 조각으로 나눈다. 코드 파일에서는 주석만 꺼낸다.
  * 코드 파일의 주석은 이어진 줄을 한 문단으로 붙인다 — 줄마다 끊으면 여러 줄 문장을 못 센다.
  * <code>는 백틱 코드 스팬으로 바꾼다. 어절 세기·명사 사슬·세미콜론 검사가 코드 스팬을 한 어절로 다룬다.
  * 돌려주는 것은 줄 단위 조각 { s, line }이다. 표 칸과 블록 요소는 따로 조각이 된다.
- * 줄바꿈 수를 지키며 바꾸므로 조각의 줄 번호를 안다. JSON과 코드 파일은 모른다(line = null).
+ * JSON의 줄바꿈 이스케이프는 같은 원본 줄에 있다. 문구를 추출할 때 구한 줄 번호를 사용한다.
  */
-function proseOf(file, text) {
+function proseOf(file, text, sourceLines) {
   let body = text;
   let tracked = true;
-  if (file.endsWith('.json')) {
-    try {
-      const strings = [];
-      (function walk(v) {
-        if (typeof v === 'string') strings.push(v);
-        else if (v && typeof v === 'object') Object.values(v).forEach(walk);
-      })(JSON.parse(text));
-      body = strings.join('\n');
-      tracked = false;
-    } catch { /* JSON이 아니면 원문 그대로 */ }
-  } else if (CODE_FILE.test(file)) {
+  if (CODE_FILE.test(file)) {
     const paras = [];
     let cur = [];
     for (const line of text.split('\n')) {
@@ -442,7 +333,7 @@ function proseOf(file, text) {
   const out = [];
   body.split('\n').forEach((line, i) => {
     for (const part of line.split(BOUNDARY))
-      for (const cell of part.split(/\s\|\s|^\s*\||\|\s*$/)) if (cell.trim()) out.push({ s: cell, line: tracked ? i + 1 : null });
+      for (const cell of part.split(/\s\|\s|^\s*\||\|\s*$/)) if (cell.trim()) out.push({ s: cell, line: tracked ? sourceLines?.[i] ?? i + 1 : null });
   });
   return out;
 }
@@ -457,9 +348,9 @@ function wordCount(s) {
 }
 
 /** 종결어미로 끝나는 조각만 문장으로 본다 — 라벨·이름·표 머리는 명사구라 빠진다 */
-function sentencesOf(file, text) {
+function sentencesOf(cells) {
   const out = [];
-  for (const { s: cell, line } of proseOf(file, text))
+  for (const { s: cell, line } of cells)
     for (const piece of cell.split(/(?<=[.?!][*`"'”’)\]]*)\s+/)) {
       const s = piece.replace(/^\s*(?:[-*>]|\d+\.)\s+/, '').trim();
       const tail = s
@@ -481,9 +372,9 @@ function englishCount(s) {
 }
 
 /** 한글이 없는 영어 문장 가운데 기준을 넘는 것 (STE 5.1·6.3) */
-function englishSentencesOf(file, text) {
+function englishSentencesOf(cells) {
   const out = [];
-  for (const { s: cell, line } of proseOf(file, text))
+  for (const { s: cell, line } of cells)
     for (const piece of cell.split(/(?<=[.?!][*`"'”’)\]]*)\s+(?=[*A-Z`"'(])/)) {
       const s = piece.replace(/^\s*(?:[-*>]|\d+\.)\s+/, '').trim();
       if (/[가-힣]/.test(s) || !/[A-Za-z]{2,}.*[.?!][*`"')\]]*$/.test(s)) continue;
@@ -494,9 +385,9 @@ function englishSentencesOf(file, text) {
 }
 
 /** 세미콜론이 있는 문장 (STE 8.1). 코드 블록·코드 스팬·HTML 개체는 뺀다 */
-function semicolonsOf(file, text) {
+function semicolonsOf(cells) {
   const out = [];
-  for (const { s: cell, line } of proseOf(file, text)) {
+  for (const { s: cell, line } of cells) {
     const plain = cell.replace(/`[^`]*`/g, '').replace(/&[a-z]+;|&#\d+;/g, '');
     if (plain.includes(';')) out.push({ c: cell.trim(), line });
   }
@@ -511,9 +402,9 @@ const NOT_NOUN = new Set('한 두 세 네 다섯 여섯 둘 셋 넷 몇 첫 맨 
  * 이름·라벨·표 칸·제목처럼 종결어미가 없는 짧은 조각(8어절 이하)만 본다 — 문장 안에서는 활용형을
  * 명사와 가리지 못해 후보가 쏟아진다. 문장 안의 덩어리는 글을 읽는 쪽이 찾는다.
  */
-function nounChainsOf(file, text) {
+function nounChainsOf(cells) {
   const out = [];
-  for (const { s: cell, line } of proseOf(file, text))
+  for (const { s: cell, line } of cells)
     for (const piece of cell.split(/(?<=[.?!:;])\s+|\s+[—·→]\s+|[,()]/)) {
       // 코드 스팬은 지우지 않고 자리표시자 한 어절로 바꾼다. 한글이 아니므로 사슬을 끊는다 — `제한 시간 `50`초`는 사슬이 아니다
       const p = piece.replace(/^\s*(?:[-*>#]+|\d+\.)\s+/, '').replace(/`[^`]*`/g, 'C').replace(/\*/g, '').trim();
@@ -564,14 +455,14 @@ function git(argv) {
 
 /**
  * 바뀐 파일과 바뀐 줄을 모은다. 줄 번호는 새 판 기준이다. lines가 null이면 파일 전체가 새것이다.
- * 파일 목록은 --name-status -z로 받는다. diff 머리줄의 경로는 공백·따옴표가 있으면 모양이 바뀐다.
+ * --raw -z로 경로와 새 blob ID를 받는다. --staged와 --base는 이 blob에서 원문을 읽는다.
  * 줄 범위는 파일마다 저장소 최상위에서 git diff -U0로 받는다. 이름이 바뀐 파일은 옛 경로도 함께
  * 넘겨야 git이 이름 바뀜을 알아채고 바뀐 줄만 준다.
  */
 function diffTargets() {
   let root;
   try {
-    root = git(['rev-parse', '--show-toplevel']).trim();
+    root = git(['rev-parse', '--show-toplevel']).replace(/\n$/, '');
   } catch {
     console.error('diff 모드는 git 저장소 안에서 실행한다');
     process.exit(2);
@@ -586,13 +477,14 @@ function diffTargets() {
     }
   };
   // 경로 인자는 지금 폴더 기준이고, 두 명령 모두 저장소 최상위 기준 경로를 준다
-  const status = list(['diff', '--name-status', '-z', '-M', '--no-ext-diff', '--diff-filter=ACMR', ...range, '--', ...paths]);
-  /** @type {{rel: string, old?: string}[]} */
+  const status = list(['diff', '--raw', '--no-abbrev', '-z', '-M', '--no-relative', '--no-ext-diff', '--diff-filter=ACMR', ...range, '--', ...paths]);
+  /** @type {{rel: string, old?: string, blob?: string}[]} */
   const changedFiles = [];
   for (let k = 0; k < status.length;) {
-    const code = status[k++];
-    if (/^[RC]/.test(code)) changedFiles.push({ old: status[k++], rel: status[k++] });
-    else changedFiles.push({ rel: status[k++] });
+    const [, , , newOid, code] = status[k++].split(' ');
+    const old = /^[RC]/.test(code) ? status[k++] : undefined;
+    const rel = status[k++];
+    changedFiles.push({ rel, old, blob: STAGED || BASE !== undefined ? newOid : undefined });
   }
   // git ls-files는 지금 폴더 아래만 본다. 경로를 주지 않으면 git diff처럼 저장소 전체를 본다
   const newFiles = !STAGED && BASE === undefined
@@ -602,12 +494,12 @@ function diffTargets() {
     : [];
 
   const out = [];
-  const add = (rel, lines) => {
+  const add = (rel, lines, blob) => {
     const abs = path.join(root, rel);
-    out.push({ file: path.relative(process.cwd(), abs) || rel, abs, lines });
+    out.push({ file: path.relative(process.cwd(), abs) || rel, abs, lines, blob });
   };
   const prose = (rel) => (TEXT_FILE.test(rel) || (WITH_CODE && CODE_FILE.test(rel))) && !SKIP_FILE.test(rel);
-  for (const { rel, old } of changedFiles.filter((f) => prose(f.rel))) {
+  for (const { rel, old, blob } of changedFiles.filter((f) => prose(f.rel))) {
     const spec = old ? [`:(literal)${old}`, `:(literal)${rel}`] : [`:(literal)${rel}`];
     const diff = git(['-C', root, 'diff', '--unified=0', '-M', '--no-color', '--no-ext-diff', ...range, '--', ...spec]);
     const lines = new Set();
@@ -617,7 +509,7 @@ function diffTargets() {
       for (let n = start; n < start + count; n++) lines.add(n);
     }
     // 이름만 바뀐 파일처럼 더한 줄이 없으면 볼 것이 없다
-    if (lines.size) add(rel, lines);
+    if (lines.size) add(rel, lines, blob);
   }
   for (const rel of newFiles.filter(prose)) add(rel, null);
   return out;
@@ -645,7 +537,7 @@ const cache = new Map();
 function textOf(t) {
   if (!cache.has(t.abs)) {
     try {
-      cache.set(t.abs, fs.readFileSync(t.abs, 'utf8'));
+      cache.set(t.abs, t.blob ? git(['cat-file', 'blob', t.blob]) : fs.readFileSync(t.abs, 'utf8'));
     } catch {
       console.error(`못 읽음: ${t.file}`);
       unreadable++;
@@ -653,13 +545,6 @@ function textOf(t) {
     }
   }
   return cache.get(t.abs);
-}
-
-const maskedCache = new Map();
-/** 낱말 검사용 글. 글이 아닌 영역을 공백으로 바꾼 것이다. 글자 위치와 줄 번호는 원문과 같다 */
-function maskedTextOf(t) {
-  if (!maskedCache.has(t.abs)) maskedCache.set(t.abs, maskedOf(t.file, textOf(t)));
-  return maskedCache.get(t.abs);
 }
 
 /**
@@ -743,11 +628,13 @@ const quoteRanges = (text) => [...text.matchAll(QUOTE_EL)].map((m) => [m.index, 
 /**
  * 이 위치가 인용 안인가. 인용 줄(`>`)과 따옴표 안의 글자는 남의 말이거나 표지를 언급한 것이라 후보로 삼지 않는다
  */
-function quoted(text, i) {
+function quoted(text, i, original = text) {
   const start = text.lastIndexOf('\n', i - 1) + 1;
   const end = text.indexOf('\n', i);
-  const line = text.slice(start, end === -1 ? undefined : end);
-  if (/^\s*>/.test(line)) return true;
+  const stop = end === -1 ? text.length : end;
+  // 속성값을 가린 줄에는 태그를 닫는 >만 남기도 한다. 인용 표시는 가리기 전 줄에서 읽는다.
+  if (/^\s*>/.test(original.slice(start, stop))) return true;
+  const line = text.slice(start, stop);
   const col = i - start;
   for (const m of line.matchAll(/"[^"\n]*"|“[^”\n]*”|'[^'\n]*'|‘[^’\n]*’|「[^」\n]*」/g))
     if (col > m.index && col < m.index + m[0].length) return true;
@@ -782,9 +669,21 @@ const docs = targets.map((t) => {
   const text = textOf(t);
   if (text === null) return null;
   const allow = allowFor(t.abs);
+  const lineOf = lineFinder(text);
+  let masked = maskedOf(t.file, text);
+  const { body, values } = CODE_FILE.test(t.file) ? { body: text, values: [] } : displayText(t.file, text, masked);
+  if (body !== text) masked = maskedOf(t.file, body);
+  const sources = [{ text: masked, sourceAt: (i) => i }];
+  const cells = proseOf(t.file, body);
+  for (const value of values) {
+    const sourceLines = [lineOf(value.sourceAt(0))];
+    for (const m of value.text.matchAll(/\n/g)) sourceLines.push(lineOf(value.sourceAt(m.index + 1)));
+    cells.push(...proseOf(t.file, value.text, sourceLines));
+    sources.push({ ...value, text: maskedOf(t.file, value.text), displayValue: true });
+  }
   return {
-    t, text, masked: maskedTextOf(t), allow, allowed: allowedRanges(text, allow), skipped: new Map(), quotes: quoteRanges(maskedTextOf(t)),
-    entries: MARKDOWN.test(t.file) ? sentenceEntries(text) : HTML.test(t.file) ? htmlEntries(text) : [], cands: [], morphed: false,
+    t, text, masked, sources, cells, lineOf, allow, allowed: allowedRanges(text, allow), skipped: new Map(), quotes: quoteRanges(masked),
+    entries: MARKDOWN.test(t.file) ? sentenceEntries(body) : HTML.test(t.file) ? htmlEntries(body) : [], cands: [], morphed: false,
   };
 }).filter(Boolean);
 
@@ -797,9 +696,8 @@ if (!NO_MORPH) {
     if (!venvPython()) {
       morphMissing = true;
       const me = `node ${path.relative(process.cwd(), process.argv[1])}`;
-      // 이 줄은 SKILL.md가 찾는 표시다. 처음이면 사용자에게 설치할지 묻는다
-      if (setupSkipped()) log(`\x1b[2m형태소 분석기 없이 정규식만 사용한다(설치하지 않기로 했다). 설치하려면: ${me} --setup\x1b[0m`);
-      else log(`\x1b[33m[형태소 분석기 없음]\x1b[0m 정규식만 사용한다. 설치(약 140MB, ${dataDir()}): ${me} --setup · 설치하지 않고 다시 묻지 않기: ${me} --skip-setup`);
+      if (setupSkipped()) log('형태소 분석기 없이 정규식만 사용한다.');
+      else log(`\x1b[33m[형태소 분석기 없음]\x1b[0m 정규식만 사용한다. 설치(약 140MB, ${dataDir()}): ${me} --setup · 설치 안내 끄기: ${me} --skip-setup`);
     } else {
       try {
         const r = tokenize(all.map((e) => e.morphText));
@@ -816,25 +714,26 @@ if (!NO_MORPH) {
 const ctxAt = (text, i) => text.slice(Math.max(0, i - 40), i + 30).replace(/\s+/g, ' ').trim();
 
 // ── 낱말·문형 규칙 (A~E, G~I) ──
-// 글이 아닌 영역을 가린 글에서 찾는다. 글자 위치가 같으므로 줄 번호와 앞뒤 글은 원문에서 가져온다
+// 각 문구 안에서 찾고, 줄 번호와 허용 글귀는 원본 파일의 위치로 확인한다.
 for (const d of docs) {
-  const lineOf = lineFinder(d.text);
-  RULES.forEach((rule, ri) => {
-    if (rule.mode === 'regex' && d.morphed) return;
-    rule.re.lastIndex = 0;
-    let m;
-    while ((m = rule.re.exec(d.masked)) !== null) {
-      if (!m[0]) { rule.re.lastIndex++; continue; }
-      if (rule.not && rule.not.test(d.masked.slice(Math.max(0, m.index - 4), m.index + m[0].length))) continue;
-      if (rule.when && !rule.when(m, d.masked)) continue;
+  for (const source of d.sources) RULES.forEach((rule, ri) => {
+    if (rule.mode === 'regex' && d.morphed && !source.displayValue) return;
+    for (const m of source.text.matchAll(rule.re)) {
+      if (!m[0]) continue;
+      if (rule.not && rule.not.test(source.text.slice(Math.max(0, m.index - 4), m.index + m[0].length))) continue;
+      if (rule.when && !rule.when(m, source.text)) continue;
       // 문장 앞 구두점까지 찾는 규칙은 낱말이 시작하는 곳을 위치로 사용한다
-      const at = m.index + Math.max(0, m[0].search(/[^\s.!?]/));
-      if (quoted(d.masked, at) || d.quotes.some(([a, b]) => a <= at && at < b)) continue;
-      const line = lineOf(at);
+      const local = m.index + Math.max(0, m[0].search(/[^\s.!?]/));
+      const at = source.sourceAt(local);
+      if (d.masked && quoted(d.masked, at, d.text)) continue;
+      if (source.displayValue && quoted(source.text, local)) continue;
+      if (d.quotes.some(([a, b]) => a <= at && at < b)) continue;
+      const line = d.lineOf(at);
       if (!inScope(d.t, line)) continue;
-      const inAllowed = d.allowed.find((r) => r.start <= m.index && m.index + m[0].length <= r.end);
+      const inAllowed = d.allowed.find((r) => r.start <= source.sourceAt(m.index) && source.sourceAt(m.index + m[0].length) <= r.end);
       if (inAllowed) { d.skipped.set(inAllowed.phrase, (d.skipped.get(inAllowed.phrase) ?? 0) + 1); continue; }
-      d.cands.push({ line, index: at, sev: rule.sev ?? 'S1', id: rule.id, tag: rule.tag, word: m[0].slice(at - m.index).trim(), ctx: ctxAt(d.text, at), fix: rule.fix, where: whereIn(d.text, at), key: `r${ri}` });
+      const where = source.displayValue ? (/\.json$/i.test(d.t.file) ? '' : '속성') : whereIn(d.text, at);
+      d.cands.push({ line, index: at, sev: rule.sev ?? 'S1', id: rule.id, tag: rule.tag, word: m[0].slice(local - m.index).trim(), ctx: ctxAt(d.text, at), fix: rule.fix, where, key: `r${ri}` });
     }
   });
 }
@@ -1032,38 +931,6 @@ for (const d of docs) {
   }
 }
 
-// 한 대상 두 낱말 · 한 낱말 여러 뜻 — 파일 전체를 보고 정한다 (STE 1.11 · 1.3)
-// diff 모드에서는 어느 한쪽이라도 바뀐 줄에 있을 때만 보인다
-const whole = [];
-for (const d of docs) {
-  const { t, masked } = d;
-  const lineNo = lineFinder(masked);
-  const find = (re) => [...masked.matchAll(re)].map((m) => ({ word: m[0].trim(), line: lineNo(m.index) }));
-  const brief = (hs) => {
-    const lines = [...new Set(hs.map((h) => h.line))];
-    return `${hs.length}곳(${lines.slice(0, 4).join('·')}행${lines.length > 4 ? '…' : ''})`;
-  };
-  const out = [];
-  for (const p of SAME_ACT) {
-    const a = find(p.a), b = find(p.b);
-    if (a.length && b.length && [...a, ...b].some((h) => inScope(t, h.line))) {
-      whole.push({ file: t.file, tag: '한 대상 두 낱말 · STE 1.11', label: p.label, lines: [...a, ...b].map((h) => h.line) });
-      out.push(`  E 한 대상 두 낱말 · STE 1.11  \x1b[31m${p.label}\x1b[0m — ${a[0].word} ${brief(a)} · ${b[0].word} ${brief(b)}\n         \x1b[32m→ ${p.fix}\x1b[0m`);
-    }
-  }
-  for (const w of SENSES) {
-    const used = w.forms.map((f) => ({ ...f, hits: find(f.re) })).filter((f) => f.hits.length);
-    if (used.length >= 2 && used.some((f) => f.hits.some((h) => inScope(t, h.line)))) {
-      whole.push({ file: t.file, tag: '한 낱말 여러 뜻 · STE 1.3', label: w.label, lines: used.flatMap((f) => f.hits.map((h) => h.line)) });
-      out.push(`  E 한 낱말 여러 뜻 · STE 1.3  \x1b[31m${w.label}\x1b[0m — ${used.map((f) => `${f.sense} ${brief(f.hits)}`).join(' · ')}\n         \x1b[32m→ ${w.fix}\x1b[0m`);
-    }
-  }
-  if (!out.length) continue;
-  total += out.length;
-  log(`\n\x1b[1m${t.file}\x1b[0m — 한 대상 두 낱말 · 한 낱말 여러 뜻 후보 ${out.length}개`);
-  for (const o of out) log(o);
-}
-
 // 긴 문장과 명사 사슬 — 주제가 둘 이상 이어졌는지, 명사를 조사 없이 이었는지 읽어 볼 곳
 let long = 0;
 const sentenceCands = [];
@@ -1071,7 +938,7 @@ for (const d of docs) {
   const { t, text } = d;
   const file = t.file;
   const from = new Map();
-  /** 조각이 줄 번호를 모를 때(JSON·코드 파일) 원문에서 찾는다. 같은 글자가 여러 번 나오면 앞에서 찾은 곳 다음부터 찾는다 */
+  /** 이어 붙인 코드 주석은 원문에서 찾는다. 같은 글자는 앞에서 찾은 곳 다음부터 찾는다. */
   const lineAt = (snippet) => {
     const at = text.indexOf(snippet, from.get(snippet) ?? 0);
     if (at === -1) return '-';
@@ -1079,19 +946,19 @@ for (const d of docs) {
     return text.slice(0, at).split('\n').length;
   };
   // 줄표로 두 절을 이은 문장과 18어절 이상을 먼저 보인다 — 표본에서 진짜 위반이 많았던 쪽이다
-  const found = sentencesOf(file, text)
+  const found = sentencesOf(d.cells)
     .sort((a, b) => Number(b.dash) - Number(a.dash) || b.words - a.words)
     .map((x) => ({ ...x, line: x.line ?? lineAt(x.s.slice(0, 20)) }))
     .filter((x) => inScope(t, x.line));
   // 같은 사슬이 표 칸·라벨에서 되풀이되면 하나로 묶는다 — 판정은 한 번이다
   const chains = [];
-  for (const x of nounChainsOf(file, text).map((x) => ({ ...x, line: x.line ?? lineAt(x.c) })).filter((x) => inScope(t, x.line))) {
+  for (const x of nounChainsOf(d.cells).map((x) => ({ ...x, line: x.line ?? lineAt(x.c) })).filter((x) => inScope(t, x.line))) {
     const g = chains.find((c) => c.c === x.c);
     if (g) g.lines.push(x.line);
     else chains.push({ c: x.c, lines: [x.line] });
   }
-  const english = englishSentencesOf(file, text).map((x) => ({ ...x, line: x.line ?? lineAt(x.s.slice(0, 20)) })).filter((x) => inScope(t, x.line));
-  const semis = semicolonsOf(file, text).map((x) => ({ ...x, line: x.line ?? lineAt(x.c.slice(0, 20)) })).filter((x) => inScope(t, x.line));
+  const english = englishSentencesOf(d.cells).map((x) => ({ ...x, line: x.line ?? lineAt(x.s.slice(0, 20)) })).filter((x) => inScope(t, x.line));
+  const semis = semicolonsOf(d.cells).map((x) => ({ ...x, line: x.line ?? lineAt(x.c.slice(0, 20)) })).filter((x) => inScope(t, x.line));
   if (!found.length && !chains.length && !english.length && !semis.length) continue;
   long += found.length + chains.length + english.length + semis.length;
   for (const x of found) sentenceCands.push({ file, line: x.line, tag: `긴 문장 · STE ${PROCEDURE ? '5.1' : '6.3'}`, words: x.words });
@@ -1126,15 +993,16 @@ if (TSV_OUT) {
 const morphLine = NO_MORPH ? '형태소 분석 끔' : morph ? `형태소 분석 Kiwi ${morph.version} · ${morph.model}` : '형태소 분석 없음';
 const quietLine = quietTotal ? ` S2 기준 미만 ${quietTotal}건은 위 요약 줄에 있다.` : '';
 if (JSON_OUT) {
-  console.log(JSON.stringify({ morph, morphMissing, setupSkipped: setupSkipped(), candidates: allCands, whole, sentences: sentenceCands, notes: docs.flatMap((d) => (d.notes ?? []).map((note) => ({ file: d.t.file, note }))) }, null, 1));
+  // 기존 JSON 소비자가 읽는 whole 필드는 빈 배열로 남긴다.
+  console.log(JSON.stringify({ morph, morphMissing, setupSkipped: setupSkipped(), candidates: allCands, whole: [], sentences: sentenceCands, notes: docs.flatMap((d) => (d.notes ?? []).map((note) => ({ file: d.t.file, note }))) }, null, 1));
 } else {
   console.log(
     total || long
       ? `\n\x1b[1m합계 ${total}건 (S1 ${bySev.S1} · S2 ${bySev.S2})${long ? ` · 문장 후보 ${long}개` : ''}.\x1b[0m${quietLine} \x1b[2m${morphLine}.\x1b[0m 앞뒤 문장을 읽고 뜻이나 말투를 해치는 후보만 보고한다.`
-      : `\n후보 없음.${quietLine} \x1b[1m통과가 아니다\x1b[0m. \x1b[2m${morphLine}.\x1b[0m 문단의 중복, 어순과 호응은 SKILL.md Step 2에서 직접 검토한다.`,
+      : `\n개별 표시할 후보 없음.${quietLine} \x1b[2m${morphLine}.\x1b[0m 문단의 중복, 어순과 호응은 글을 읽으며 확인한다.`,
   );
 }
 // process.exit()는 파이프로 넘기는 긴 출력을 다 내보내기 전에 끝낸다 — 종료 코드만 정한다
-// 0: 후보 없음 · 1: 후보 있음 · 2: 읽지 못한 파일이 있음
+// 0: 개별 표시할 후보 없음 · 1: 개별 표시할 후보 있음 · 2: 읽지 못한 파일이 있음
 if (unreadable) console.error(`\n읽지 못한 파일 ${unreadable}개. 경로를 확인한다.`);
 process.exitCode = unreadable ? 2 : total || long ? 1 : 0;
