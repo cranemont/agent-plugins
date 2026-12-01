@@ -22,8 +22,14 @@ begin_mark='<!-- BEGIN:adr-index -->'
 end_mark='<!-- END:adr-index -->'
 
 adr_files() {
-  [ -d "$adr_dir" ] || return 0
-  find "$adr_dir" -maxdepth 1 -name '[0-9][0-9][0-9][0-9]-*.md' | sort
+  local dir=${1:-$adr_dir}
+  [ -d "$dir" ] || return 0
+  find "$dir" -maxdepth 1 -name '[0-9][0-9][0-9][0-9]-*.md' | sort
+}
+
+all_adr_files() {
+  adr_files
+  adr_files "$adr_dir/archive"
 }
 
 # frontmatter에서 key 값을 읽는다 (뒤따르는 주석 제거)
@@ -55,21 +61,27 @@ adr_title() {
 # 캐논 시작 번호: frontmatter id가 adr-<번호>와 맞는 첫 파일.
 # 이보다 앞 번호는 adopt 이전의 레거시다 — 불변이라 캐논에 맞춰 고칠 수 없다.
 canon_start() {
-  local f num
-  for f in $(adr_files); do
+  local f num first=''
+  while IFS= read -r f; do
     num=$(basename "$f"); num=${num%%-*}
-    if [ "$(fm_value "$f" id)" = "adr-$num" ]; then echo "$num"; return 0; fi
-  done
-  return 0
+    if [[ -z "$first" || "$num" < "$first" ]] && [ "$(fm_value "$f" id)" = "adr-$num" ]; then
+      first=$num
+    fi
+  done < <(all_adr_files)
+  printf '%s' "$first"
 }
 
 is_legacy() { # $1 = 번호, $2 = 캐논 시작 번호 (없으면 레거시도 없다)
   [ -n "$2" ] && [ $((10#$1)) -lt $((10#$2)) ]
 }
 
-id_to_file() { # adr-0012 → 0012-slug.md (basename, 없으면 빈 값)
-  local num=${1#adr-}
-  find "$adr_dir" -maxdepth 1 -name "$num-*.md" -exec basename {} \; | head -1
+id_to_file() { # README 기준 상대 경로. 보관한 결정도 참조할 수 있다.
+  local num=${1#adr-} file
+  case $1 in adr-[0-9][0-9][0-9][0-9]) ;; *) return 0 ;; esac
+  for file in "$adr_dir/$num"-*.md "$adr_dir/archive/$num"-*.md; do
+    if [ -f "$file" ]; then printf '%s' "${file#"$adr_dir"/}"; return; fi
+  done
+  return 0
 }
 
 cmd_new() {
@@ -79,7 +91,8 @@ cmd_new() {
     || { echo "error: 슬러그는 영문 kebab-case여야 한다: $slug" >&2; exit 1; }
   mkdir -p "$adr_dir"
   local last next file today
-  last=$(adr_files | awk -F/ '{ print substr($NF, 1, 4) }' | sort -n | tail -1)
+  last=$(all_adr_files | awk -F/ '{ print substr($NF, 1, 4) }' | sort -n | tail -1)
+  [ "${last:-0}" != 9999 ] || { echo "error: 네 자리 ADR 번호를 모두 사용했다" >&2; return 1; }
   next=$(printf '%04d' $((10#${last:-0} + 1)))
   file=$adr_dir/$next-$slug.md
   [ -n "$title" ] || title=$slug
@@ -110,12 +123,12 @@ cmd_index() {
     # 레거시는 superseded_by를 받지 않는다 — 대체 관계를 새 ADR의 supersedes에서 거꾸로 찾는다.
     pairs=''
     if [ -n "$cs" ]; then
-      pairs=$(for f in $(adr_files); do
+      pairs=$(while IFS= read -r f; do
         v=$(fm_value "$f" supersedes)
         [ -z "$v" ] || echo "$v $(fm_value "$f" id)"
-      done)
+      done < <(all_adr_files))
     fi
-    for f in $(adr_files); do
+    while IFS= read -r f; do
       base=$(basename "$f")
       num=${base%%-*}
       title=$(adr_title "$f" | sed 's/|/\\|/g')
@@ -129,21 +142,22 @@ cmd_index() {
         [ -n "$sb" ] || sb=$(printf '%s\n' "$pairs" | awk -v t="adr-$num" '$1 == t { print $2; exit }')
       fi
       if [ -n "$sb" ]; then
-        ref=$(id_to_file "$sb"); state="[$sb](${ref:-#})로 대체됨"
+        ref=$(id_to_file "$sb"); ref=${ref// /%20}; state="[$sb](${ref:-#})로 대체됨"
       elif [ -n "$ab" ]; then
         # amended_by는 다중값이다. 공백·쉼표로 갈라 전부 링크한다 —
         # 하나만 남기면 나중에 부분 번복이 하나 더 붙을 때 앞엣것이 조용히 지워진다.
         links=''
         for one in $(echo "$ab" | tr ',' ' '); do
           ref=$(id_to_file "$one")
+          ref=${ref// /%20}
           links="${links:+$links · }[$one](${ref:-#})"
         done
         state="$cur · ${links}로 일부 번복"
       else
         state=$cur
       fi
-      echo "| [$num]($base) | $title | $state | $created |"
-    done
+      echo "| [$num](${base// /%20}) | $title | $state | $created |"
+    done < <(adr_files)
   } > "$tmp_rows"
   awk -v begin="$begin_mark" -v end="$end_mark" -v rowsfile="$tmp_rows" '
     $0 == begin { print; while ((getline line < rowsfile) > 0) print line; inblock = 1; next }
@@ -162,14 +176,14 @@ cmd_index() {
 
 cmd_check() {
   local errors=0 files f base num v sec dup cs legacy=0
-  files=$(adr_files)
+  files=$(all_adr_files)
   if [ -z "$files" ]; then echo "check: ADR 없음 ($adr_dir)"; return 0; fi
   err() { echo "error: ${base:-$adr_dir} — $1" >&2; errors=$((errors + 1)); }
   base=''
-  dup=$(printf '%s\n' $files | awk -F/ '{ print substr($NF, 1, 4) }' | sort | uniq -d)
+  dup=$(printf '%s\n' "$files" | awk -F/ '{ print substr($NF, 1, 4) }' | sort | uniq -d)
   [ -z "$dup" ] || err "번호 중복: $(echo $dup)"
   cs=$(canon_start)
-  for f in $files; do
+  while IFS= read -r f; do
     base=$(basename "$f")
     num=${base%%-*}
     if is_legacy "$num" "$cs"; then legacy=$((legacy + 1)); continue; fi
@@ -204,7 +218,7 @@ cmd_check() {
           || err "$k 는 단일 값이어야 한다: $v"
       fi
     done
-  done
+  done < <(adr_files)
   base=''
   [ "$legacy" -eq 0 ] || echo "check: 레거시 ${legacy}건 (adr-$cs 앞 번호) — 캐논 검사 제외"
   if [ -f "$readme" ]; then cmd_index --check || errors=$((errors + 1)); fi
