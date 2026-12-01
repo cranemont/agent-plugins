@@ -1,6 +1,6 @@
 ---
 name: adr
-description: 프로젝트 규약에 따라 설계 결정(ADR)을 기록하고, 코드와 설계안을 바꿀 때 관련 결정을 대조하며, 요청받으면 함께 읽는 ADR을 한 장으로 압축한다. Use when recording, revising, or consulting architecture decisions, setting up a decision log, revising a design or spec governed by ADRs, or when the user asks to consolidate ADRs.
+description: 프로젝트 규약에 따라 설계 결정(ADR)을 기록하거나 찾아보고, 코드·설계 변경을 기존 결정과 대조하며, 요청받으면 함께 읽는 ADR을 압축한다. Use for ADR adoption and superseding architecture decisions.
 ---
 
 # 설계 결정 기록 (ADR)
@@ -13,12 +13,14 @@ ADR은 설계에 영향을 주는 선택 하나와 그 선택을 한 이유, 그
 
 | 요청·작업 | 수행할 일 |
 |---|---|
+| 결정 조회·요약 (예: “검색 관련 ADR을 PR 설명에 넣게 정리해줘”) | 관련 결정을 읽고 요청한 형식으로 답한다 |
 | 구조·의존성·인터페이스 변경, 설계안·명세의 큰 개정 | [관련 결정 대조](#관련-결정-대조) |
 | 결정 기록, 변경 또는 번복 | [기록할 결정](#기록할-결정)과 [작성과 번복](#작성과-번복) |
 | ADR 도입, 또는 기존 기록의 규약 전환을 명시적으로 요청 | [도입과 전환](#도입과-전환) |
-| 사용자가 ADR 정리·압축을 요청 | [ADR 압축 절차](references/compact.md) |
+| “한 문서로 묶을 만한 ADR 후보만 골라줘” | [압축 기준](references/compact.md)에 따라 후보와 묶는 이유만 제시한다 |
+| “이 영역의 ADR을 한 문서로 합쳐줘” | [압축 절차](references/compact.md)에 따라 현행 인용을 새 조항으로 옮기고 원본은 기본적으로 보관한다 |
 
-압축은 요청이 있을 때만 후보를 찾고 제안한다. 일반 작업에서는 읽을 ADR이 많아도 해당 작업을 계속한다.
+ADR이 많다는 언급만 있으면 원래 작업을 계속한다. “ADR 정리해줘”처럼 맥락을 봐도 요약, 후보 검토, 실제 통합 중 무엇을 원하는지 알 수 없으면 원하는 결과만 묻는다.
 
 ## 관련 결정 대조
 

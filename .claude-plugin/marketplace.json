@@ -12,7 +12,7 @@
       "name": "adr",
       "source": "./plugins/adr",
       "description": "Record and consult architecture decisions using project conventions, check design revisions against them, and consolidate related ADRs on request.",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "author": {
         "name": "cranemont"
       },
