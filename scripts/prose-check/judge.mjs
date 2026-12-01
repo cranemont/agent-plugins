@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 모델 판정 측정. pairs.mjs는 check.mjs만 측정한다. 이 도구는 스킬 전체(Step 1 스크립트와 Step 2 모델 판정)가
+ * 모델 판정 측정. pairs.mjs는 check.mjs만 측정한다. 이 도구는 스킬 전체(검사 스크립트와 모델 판정)가
  * 국립국어원 교정 쌍(pairs/style.tsv)에서 무엇을 찾는지 측정한다.
  *
  * 모델은 이 스크립트가 부르지 않는다. 저장소 스킬 `.claude/skills/prose-check-eval`이 작업마다 하위 에이전트를 돌린다.
@@ -91,9 +91,9 @@ function promptFor(input, report, env) {
     `\`${SKILL}/SKILL.md\`를 읽고 그 절차대로 \`${input}\` 파일을 검토한다. \`<skill-dir>\`는 \`${SKILL}\`이다. 설치된 다른 글 검토 스킬은 사용하지 않는다.`,
     '',
     '- 이 글의 문단은 서로 다른 공공 문서에서 하나씩 뽑은 문장이다. 문단마다 따로 판정한다. 글 전체를 보는 규칙(K4·6.5·6.6 문단 구성, K9 높임 등급, 1.3·1.11 한 낱말 한 뜻)은 적용하지 않는다.',
-    `- Step 1 명령: \`${env}node ${sh(`${SKILL}/scripts/check.mjs`)} ${sh(input)}\``,
+    `- 파일 검사 명령: \`${env}node ${sh(`${SKILL}/scripts/check.mjs`)} ${sh(input)}\``,
     '- 글은 고치지 않는다.',
-    `- 보고서는 SKILL.md "Report" 형식으로 \`${report}\`에 저장한다. 발견마다 첫 줄은 \`${base}:<줄> [규칙 태그] 문제\`로 시작한다. 오탐 판단과 요약 줄은 위치로 시작하지 않는다.`,
+    `- 태그를 포함한 평가 보고서를 \`${report}\`에 저장한다. 발견마다 첫 줄은 \`${base}:<줄> [규칙 태그] 문제\`로 시작하고, 바로 다음 줄에 \`  → 수정안\`을 쓴다. 오탐 판단과 요약 줄은 위치로 시작하지 않는다.`,
     '- 저장한 뒤 발견 수만 한 줄로 답한다.',
   ].join('\n');
 }
@@ -133,7 +133,7 @@ function prepare() {
     }
   }
   fs.writeFileSync(path.join(dir, 'jobs.json'), JSON.stringify(jobs, null, 1) + '\n');
-  if (!venvPython()) console.log('형태소 분석기가 없다. 에이전트는 정규식만으로 Step 1을 돈다');
+  if (!venvPython()) console.log('형태소 분석기가 없다. 에이전트는 파일 검사에 정규식을 사용한다');
   console.log(`폴더: ${dir}`);
   console.log(`작업 ${jobs.length}개 (실행 ${runs}번 × 글 ${FILES.length}개): ${path.join(dir, 'jobs.json')}`);
 }

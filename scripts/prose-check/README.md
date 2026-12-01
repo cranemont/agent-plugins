@@ -9,7 +9,7 @@ writing 플러그인의 `prose-check` 스킬을 관리하는 도구와 데이터
 | 파일 | 역할 |
 |---|---|
 | `test.mjs` · `fixtures/` | 규칙 회귀 시험. 고정 글의 줄마다 기대 후보와 실제 후보를 대조한다. Kiwi 모드와 정규식 모드를 둘 다 돌린다 |
-| `check.test.mjs` | `check.mjs`의 동작 시험(`node --test`) |
+| `check.test.mjs` · `display.test.mjs` | 검사 범위, 입력 형식, 출력과 종료 코드를 검증한다 |
 | `excess.mjs` · `features.mjs` | AI 출력과 사람 글의 형태소 빈도를 비교해서, AI가 사람보다 훨씬 자주 사용하는 말을 찾는다 |
 | `baseline.mjs` · `baseline.tsv` | 사람 글 기준 빈도를 만든다. `baseline.tsv`는 핵심 표다 |
 | `precision.mjs` | `check.mjs --tsv`로 만든 판정 표에서 규칙별 정밀도를 계산한다 |
@@ -24,15 +24,19 @@ writing 플러그인의 `prose-check` 스킬을 관리하는 도구와 데이터
 
 | 때 | 명령 |
 |---|---|
-| 규칙을 고친 뒤 | `node scripts/prose-check/test.mjs` · `node --test scripts/prose-check/check.test.mjs` · `node scripts/prose-check/pairs.mjs --human` |
+| 파일·Git 입력이나 출력 형식을 바꾼 뒤 | `node --test scripts/prose-check/*.test.mjs` |
+| 자동 후보 규칙을 바꾼 뒤 | `node scripts/prose-check/test.mjs` · `node --test scripts/prose-check/*.test.mjs` · `node scripts/prose-check/pairs.mjs --human` |
 | 탐지율이 나아지고 정밀도를 확인한 뒤 | `node scripts/prose-check/pairs.mjs --save --human` |
-| SKILL.md나 references를 고친 뒤, 또는 스킬을 사용하는 모델이 바뀐 뒤 | 저장소의 `prose-check-eval` 스킬을 실행한다 |
+| 호응·어순·기술 용어 등 문장 판정 기준이나 검토 모델을 바꾼 뒤 | `prose-check-eval`로 국립국어원 교정 쌍의 태그와 수정안을 확인한다 |
+| 소제목·중복 설명·문장 간 연결을 다루는 지침을 바꾼 뒤 | [문단 편집 과제](paragraphs/inputs.md) 원문 전체를 검토하고 [사례별 기준](paragraphs/review.md)과 대조한다 |
 | 모델 채점 방식을 고친 뒤 | `node --test scripts/prose-check/judge.test.mjs` |
 | 모델이 바뀐 뒤 | `node scripts/prose-check/excess.mjs --model=<모델> --since=<날짜> --examples` |
 | 규칙의 오탐을 측정할 때 | `check.mjs --tsv=판정.tsv <글...>`로 판정 표를 만들고 label 칸을 채운 뒤 `node scripts/prose-check/precision.mjs 판정.tsv` |
 | 어절 기준을 다시 잴 때 | `node scripts/prose-check/calibrate.mjs [표본.tsv]` |
 
-판정 기준과 절차는 스킬의 `references/korean-patterns.md` 10절에 있다.
+출처 링크나 오탈자만 고쳤으면 해당 링크나 문구를 확인하면 된다. 평가 자료와 기준은 변경한 동작에 맞춰 고른다.
+
+새 자동 규칙을 검토할 때는 사람 글에서도 같은 표현이 얼마나 나오는지 확인한다. `excess.mjs`가 제시한 빈도 차이가 주제 차이에서 나왔는지 원문을 읽는다. `precision.mjs`로 판정한 표본에서 오탐이 10%를 넘으면 S2로 내리거나 규칙을 뺀다. `pairs.mjs`는 기존에 찾던 쌍을 놓치거나 교정문에 새 후보가 생기면 실패한다. `--human`으로 후보가 늘어난 규칙을 확인하고 결과와 정밀도를 검토한 뒤 기준을 갱신한다.
 
 ## 기준 빈도 표
 
@@ -86,6 +90,14 @@ node scripts/prose-check/baseline.mjs --wiki
 ## 측정 기록
 
 교정 쌍은 `pairs.mjs`와 `judge.mjs`, 어휘 등급은 `vocab.mjs`로 측정했다. 다시 측정하면 날짜와 함께 이 절을 갱신한다.
+
+### 0.6.1 검토 절차를 줄인 뒤 (2026-12-01)
+
+0.6.0의 [문단 편집 결과](paragraphs/2026-11-30.json) 여덟 편을 다시 검사했다. `쓰면`, `쓸`, `둔다` 등에 붙던 S1 후보 7건이 모두 사라졌다. Kiwi와 정규식의 결과가 같았다. 두 방식 모두 국립국어원 원문에서 기존과 같은 7/26쌍을 찾았고, 교정문 52쌍 중 6쌍에서 후보가 나왔다.
+
+같은 모델(Codex GPT-6)과 문장 배열(seed 1)로 지침을 줄인 초안과 최종안을 한 번씩 시험했다. 두 번 모두 원문 26쌍 중 10쌍에 기대한 기존 태그가 붙었다. 원문에 기존 태그가 하나라도 붙은 쌍은 각각 13쌍과 15쌍, 교정문 52개에 붙은 기존 태그 지적은 13건과 8건이었다. 호응·어순 표본에서는 두 번 모두 원문 4쌍과 교정문 1쌍에 기대한 태그가 붙었다. 초안은 s003에서 목간 판독부터 설명했지만 최종안은 배 이름을 앞으로 옮겼다. 각 지침을 한 번씩만 실행했으므로 어느 쪽이 더 잘 찾아내는지 판단하기는 이르다.
+
+일반 교정에서는 [문단 과제](paragraphs/inputs.md)의 짧은 PR에서 도입과 반복 설명을 덜고, 결제 방식별로 링크된 소제목은 보존했다. 업데이트 안내에서는 버튼을 누르면 업데이트가 시작된다는 사실까지 지웠다. 절차를 줄인 뒤 사용자가 언제 조작할 수 있고 그 결과가 무엇인지 대조하도록 보완했다. 새 세션은 업데이트 안내의 조건과 결과를 모두 살렸고, 예약 메일 안내에서도 담당자의 제출과 다음 발송 시각을 구별했다.
 
 ### 한국어 문단 검토를 추가한 뒤 (2026-11-30)
 

@@ -3,7 +3,7 @@ name: prose-check-eval
 description: |
   prose-check 스킬 전체(스크립트 후보와 모델 판정)가 국립국어원 교정 쌍에서 무엇을 찾는지 측정한다. `scripts/prose-check/judge.mjs`가 글과 작업 목록을 만들면, 이 스킬이 작업마다 하위 에이전트를 돌리고, judge.mjs가 보고서를 채점한다.
   사용 시점:
-    - prose-check의 SKILL.md나 references를 고친 뒤, 모델 판정이 나아졌는지 확인할 때
+    - 호응·어순·기술 용어 등 문장 판정 기준이 달라져 국립국어원의 교정 쌍으로 변경 전후를 비교할 때
     - 스킬을 사용하는 모델이 바뀐 뒤
     - 사용자가 "모델 판정 측정", "스킬 평가 돌려줘"라고 요청할 때
 ---
@@ -14,7 +14,7 @@ description: |
 
 ## 절차
 
-1. 글과 작업 목록을 만든다. Kiwi를 다른 데이터 폴더에 설치했으면 `PROSE_CHECK_HOME`을 붙인다. 에이전트의 Step 1 명령에도 같은 값이 들어간다.
+1. 글과 작업 목록을 만든다. Kiwi를 다른 데이터 폴더에 설치했으면 `PROSE_CHECK_HOME`을 붙인다. 에이전트의 스크립트 실행 명령에도 같은 값이 들어간다.
 
    ```bash
    node scripts/prose-check/judge.mjs --prepare [--runs=3] [--seed=1]

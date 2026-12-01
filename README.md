@@ -15,7 +15,7 @@ The skills ship as small plugins, one per function. Install only the plugins you
 | [thinking-tools](plugins/thinking-tools) | [grilling](plugins/thinking-tools/skills/grilling/SKILL.md) | Grill the user relentlessly about a plan, decision, or idea. |
 | [thinking-tools](plugins/thinking-tools) | [internalize](plugins/thinking-tools/skills/internalize/SKILL.md) | Sync the user's mental model with the codebase through retrieval practice — quiz first, reveal gaps, then correct. |
 | [writing](plugins/writing) | [plain-korean](plugins/writing/skills/plain-korean/SKILL.md) | 한국어 제품 문구와 저장소의 기술 산문을 작성·번역·수정한다. |
-| [writing](plugins/writing) | [prose-check](plugins/writing/skills/prose-check/SKILL.md) | Review docs, guides, PRs, UI copy, diagram labels and other reader-facing prose. |
+| [writing](plugins/writing) | [prose-check](plugins/writing/skills/prose-check/SKILL.md) | Review existing prose when asked to proofread a document or PR, fix awkward wording, or audit ASD-STE100 compliance. |
 <!-- END:catalog -->
 
 ## Install
